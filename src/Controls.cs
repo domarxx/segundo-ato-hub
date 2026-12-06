@@ -353,12 +353,6 @@ namespace YtDlpSimple
                 g.FillRectangle(glass, 0, 0, Width, Height);
             }
 
-            // Top specular hairline for frameless rounded aesthetic
-            using (Pen topHi = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
-            {
-                g.DrawLine(topHi, 10, 0.5f, Width - 10, 0.5f);
-            }
-
             float scale = Height / 52f;
             float padX = 20f * scale;
             float centerY = Height / 2f;
