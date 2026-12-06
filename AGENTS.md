@@ -22,14 +22,14 @@
 
 ## 3. Arquitetura e Arquivos
 - `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` display + `Segoe UI` / `Segoe UI Semibold` TrueType + logo horizontal 1 linha `SegundoAto_Negativo.svg`).
-- `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel`, `CrispLabel`, `BrandHeader` (frameless com logo 1 linha + `YTDLP SIMPLE · v2.5.0` + arraste da janela + botões integrados minimizar/fechar + badge 3 canais), `ElasticSegmentedControl`, `IconButton` (ícones vetoriais com tooltip), `RangeTrimSlider` (timeline visual de corte com 2 alças arrastáveis), `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` (vermelho Segundo Ato) e `NativeFolderDialog`.
+- `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel`, `CrispLabel`, `BrandHeader`, `ElasticSegmentedControl`, `IconButton`, `ChipButton` (qualidade/rotação/FPS 1-clique), `RangeTrimSlider`, `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
 - `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, `UpdateAvailableForm`, `ToolManager` e `DependencyPromptForm`.
 - `src/Program.cs` — Entry point (`Program`) e `MainForm` frameless com cantos arredondados nativos (`DWMWCP_ROUND`), abas **Baixar** e **Converter**, sliders visuais de corte sincronizados com `ffprobe`/`yt-dlp`, botões de ícone, auto-update 1-clique e drag-and-drop global.
 - `assets/Urbanist-Black.ttf` — Fonte display oficial (embutida via `/resource:`).
 - `assets/SegundoAto_Negativo.svg` — Logotipo oficial horizontal (1 linha) da Segundo Ato (embutido via `/resource:`).
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
-- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~203 KB).
-- `VERSION` — Versão atual SemVer (`2.5.0`).
+- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~208 KB).
+- `VERSION` — Versão atual SemVer (`2.6.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

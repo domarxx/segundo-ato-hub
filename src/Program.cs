@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyFileVersion("2.6.0.0")]
 
 namespace YtDlpSimple
 {
@@ -114,6 +114,7 @@ namespace YtDlpSimple
         private CleanSelectBox _cmbFormat;
         private CleanSelectBox _cmbQuality;
         private CleanCheckBox _chkPlaylist;
+        private CrispLabel _lblAdvancedHint;
         private IconButton _btnToggleAdvanced;
 
         // Advanced yt-dlp panel (collapsible)
@@ -134,25 +135,34 @@ namespace YtDlpSimple
         private PillButton _btnDownload;
         private IconButton _btnOpenFolder;
 
-        // Convert tab controls (FFmpeg)
+        // Convert tab controls (FFmpeg — streamlined: 2 dropdowns + tactile buttons)
         private GlassPanel _panelConvert;
         private CrispLabel _lblConvFilesError;
         private StyledTextBox _txtConvFiles;
         private IconButton _btnPickFiles;
         private IconButton _btnClearFiles;
         private StyledTextBox _txtConvFolder;
+        private IconButton _btnSameFolder;
         private IconButton _btnBrowseConvFolder;
-        private CleanCheckBox _chkSameFolder;
+        private bool _sameFolderAsInput = true;
+        private string _customConvFolder = "";
         private CleanSelectBox _cmbConvFormat;
-        private CleanSelectBox _cmbConvQuality;
         private CleanSelectBox _cmbConvRes;
-        private CleanSelectBox _cmbConvFps;
-        private CleanSelectBox _cmbConvRot;
+        private ChipButton _chipQualHigh;
+        private ChipButton _chipQualBalanced;
+        private ChipButton _chipQualCompact;
+        private ChipButton _chipQualCopy;
+        private string _convQualityKey = "balanced";
+        private IconButton _btnConvMute;
+        private IconButton _btnConvNormalize;
+        private ChipButton _btnConvRotate;
+        private int _convRotStep = 0; // 0=none, 1=cw90, 2=rot180, 3=ccw90
+        private ChipButton _btnConvFps;
+        private int _convFpsStep = 0; // 0=orig, 1=60, 2=30, 3=24
         private StyledTextBox _txtConvTrimStart;
         private StyledTextBox _txtConvTrimEnd;
         private RangeTrimSlider _convTrimSlider;
         private bool _syncingConvTrim = false;
-        private CleanSelectBox _cmbConvAudio;
         private PillButton _btnConvert;
         private IconButton _btnOpenConvFolder;
 
@@ -535,11 +545,27 @@ namespace YtDlpSimple
             _cmbQuality.DropDownWidth = S(440);
             _panelDownload.Controls.Add(_cmbQuality);
 
-            // Playlist + Advanced icon toggle
+            // Playlist + Advanced icon toggle with subtle "Avançado" label
             _chkPlaylist = new CleanCheckBox();
             _chkPlaylist.Text = "Baixar playlist inteira";
             _chkPlaylist.Size = new Size(S(210), S(22));
             _panelDownload.Controls.Add(_chkPlaylist);
+
+            _lblAdvancedHint = new CrispLabel();
+            _lblAdvancedHint.Text = "Avançado";
+            _lblAdvancedHint.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
+            _lblAdvancedHint.ForeColor = BrandTheme.MutedForeground;
+            _lblAdvancedHint.Cursor = Cursors.Hand;
+            _lblAdvancedHint.Size = new Size(S(64), S(22));
+            _lblAdvancedHint.Click += delegate
+            {
+                if (_isBusy) return;
+                _advancedExpanded = !_advancedExpanded;
+                _btnToggleAdvanced.IsActive = _advancedExpanded;
+                _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+                ReflowLayout();
+            };
+            _panelDownload.Controls.Add(_lblAdvancedHint);
 
             _btnToggleAdvanced = new IconButton(IconKind.Sliders, "Opções avançadas");
             _btnToggleAdvanced.IsGhost = true;
@@ -548,10 +574,12 @@ namespace YtDlpSimple
             {
                 _advancedExpanded = !_advancedExpanded;
                 _btnToggleAdvanced.IsActive = _advancedExpanded;
+                _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
                 ReflowLayout();
             };
             _panelDownload.Controls.Add(_btnToggleAdvanced);
             tip.SetToolTip(_btnToggleAdvanced, "Opções avançadas (corte visual, legendas, cookies, SponsorBlock...)");
+            tip.SetToolTip(_lblAdvancedHint, "Abrir ou ocultar opções avançadas");
 
             // Collapsible Advanced Panel
             BuildAdvancedPanel(contentW);
@@ -718,12 +746,12 @@ namespace YtDlpSimple
             _panelConvert.Visible = false;
 
             int y = 0;
+            int iconBtnW = S(34);
 
             // Input files
             _panelConvert.Controls.Add(CreateSectionLabel("ARQUIVO(S) DE ENTRADA (OU ARRASTE PARA ESTA JANELA)", 0, y, contentW));
             y += S(20);
 
-            int iconBtnW = S(34);
             int filesW = contentW - (iconBtnW * 2) - (gap * 2);
 
             _txtConvFiles = new StyledTextBox(false);
@@ -761,48 +789,56 @@ namespace YtDlpSimple
             _lblConvFilesError.Size = new Size(contentW, S(16));
             _lblConvFilesError.Visible = false;
             _panelConvert.Controls.Add(_lblConvFilesError);
-            y += S(54);
+            y += S(50);
 
-            // Output folder
-            _panelConvert.Controls.Add(CreateSectionLabel("PASTA DE SAÍDA", 0, y, S(200)));
-            _chkSameFolder = new CleanCheckBox();
-            _chkSameFolder.Text = "Usar mesma pasta do arquivo original";
-            _chkSameFolder.Checked = true;
-            _chkSameFolder.Size = new Size(S(268), S(20));
-            _chkSameFolder.Location = new Point(contentW - _chkSameFolder.Width, y - S(2));
-            _chkSameFolder.CheckedChanged += delegate { UpdateConvFolderEnabled(); };
-            _panelConvert.Controls.Add(_chkSameFolder);
+            // Output folder (inline toggle icon for "same folder as original" — zero floating checkbox)
+            _panelConvert.Controls.Add(CreateSectionLabel("PASTA DE SAÍDA", 0, y, contentW));
             y += S(20);
 
+            int folderW = contentW - (iconBtnW * 2) - (gap * 2);
             _txtConvFolder = new StyledTextBox(false);
             _txtConvFolder.Location = new Point(0, y);
-            _txtConvFolder.Size = new Size(contentW - iconBtnW - gap, S(34));
+            _txtConvFolder.Size = new Size(folderW, S(34));
             _panelConvert.Controls.Add(_txtConvFolder);
 
+            _btnSameFolder = new IconButton(IconKind.SameFolder, "Usar mesma pasta do arquivo original");
+            _btnSameFolder.IsActive = true;
+            _btnSameFolder.Location = new Point(_txtConvFolder.Right + gap, y);
+            _btnSameFolder.Size = new Size(iconBtnW, S(34));
+            _btnSameFolder.Click += delegate
+            {
+                _sameFolderAsInput = !_sameFolderAsInput;
+                UpdateConvFolderState();
+            };
+            _panelConvert.Controls.Add(_btnSameFolder);
+            tip.SetToolTip(_btnSameFolder, "Salvar na mesma pasta do arquivo original (ativo)");
+
             _btnBrowseConvFolder = new IconButton(IconKind.FolderPick, "Escolher pasta de saída");
-            _btnBrowseConvFolder.Location = new Point(_txtConvFolder.Right + gap, y);
+            _btnBrowseConvFolder.Location = new Point(_btnSameFolder.Right + gap, y);
             _btnBrowseConvFolder.Size = new Size(iconBtnW, S(34));
             _btnBrowseConvFolder.Click += delegate
             {
-                string chosen = NativeFolderDialog.SelectFolder(Handle, _txtConvFolder.Text.Trim());
+                string initial = !string.IsNullOrEmpty(_customConvFolder) ? _customConvFolder : _txtFolder.Text.Trim();
+                string chosen = NativeFolderDialog.SelectFolder(Handle, initial);
                 if (!string.IsNullOrEmpty(chosen))
                 {
-                    _txtConvFolder.Text = chosen;
-                    _chkSameFolder.Checked = false;
+                    _customConvFolder = chosen;
+                    _sameFolderAsInput = false;
+                    UpdateConvFolderState();
+                    SaveConfig();
                 }
             };
             _panelConvert.Controls.Add(_btnBrowseConvFolder);
-            tip.SetToolTip(_btnBrowseConvFolder, "Escolher pasta de saída");
-            UpdateConvFolderEnabled();
+            tip.SetToolTip(_btnBrowseConvFolder, "Escolher pasta de saída personalizada");
             y += S(46);
 
-            // Row 1: Output format + Quality
-            int colGap = S(10);
-            int fmtW = S(300);
-            int qualW = contentW - fmtW - colGap;
+            // Row 1: ONLY 2 essential dropdowns (Output Format + Resolution)
+            int colGap = S(12);
+            int fmtW = S(328);
+            int resW = contentW - fmtW - colGap;
 
             _panelConvert.Controls.Add(CreateSectionLabel("FORMATO DE SAÍDA", 0, y, fmtW));
-            _panelConvert.Controls.Add(CreateSectionLabel("QUALIDADE / COMPRESSÃO", fmtW + colGap, y, qualW));
+            _panelConvert.Controls.Add(CreateSectionLabel("RESOLUÇÃO", fmtW + colGap, y, resW));
             y += S(20);
 
             _cmbConvFormat = new CleanSelectBox();
@@ -810,66 +846,97 @@ namespace YtDlpSimple
             _cmbConvFormat.Size = new Size(fmtW, S(34));
             _panelConvert.Controls.Add(_cmbConvFormat);
 
-            _cmbConvQuality = new CleanSelectBox();
-            _cmbConvQuality.Location = new Point(fmtW + colGap, y);
-            _cmbConvQuality.Size = new Size(qualW, S(34));
-            _panelConvert.Controls.Add(_cmbConvQuality);
-            y += S(44);
-
-            // Row 2: Resolution + FPS + Rotation
-            int resW = S(232);
-            int fpsW = S(140);
-            int rotW = contentW - resW - fpsW - (colGap * 2);
-
-            _panelConvert.Controls.Add(CreateSectionLabel("RESOLUÇÃO", 0, y, resW));
-            _panelConvert.Controls.Add(CreateSectionLabel("FPS", resW + colGap, y, fpsW));
-            _panelConvert.Controls.Add(CreateSectionLabel("ROTAÇÃO", resW + fpsW + (colGap * 2), y, rotW));
-            y += S(20);
-
             _cmbConvRes = new CleanSelectBox();
-            _cmbConvRes.Location = new Point(0, y);
+            _cmbConvRes.Location = new Point(fmtW + colGap, y);
             _cmbConvRes.Size = new Size(resW, S(34));
             _panelConvert.Controls.Add(_cmbConvRes);
+            y += S(46);
 
-            _cmbConvFps = new CleanSelectBox();
-            _cmbConvFps.Location = new Point(resW + colGap, y);
-            _cmbConvFps.Size = new Size(fpsW, S(34));
-            _panelConvert.Controls.Add(_cmbConvFps);
-
-            _cmbConvRot = new CleanSelectBox();
-            _cmbConvRot.Location = new Point(resW + fpsW + (colGap * 2), y);
-            _cmbConvRot.Size = new Size(rotW, S(34));
-            _panelConvert.Controls.Add(_cmbConvRot);
-            y += S(44);
-
-            // Row 3: Trim Start + Trim End + Audio Mode + Visual Trim Timeline
-            int trimW = S(114);
-            int audioW = contentW - (trimW * 2) - (colGap * 2);
-
-            _panelConvert.Controls.Add(CreateSectionLabel("CORTAR INÍCIO", 0, y, trimW));
-            _panelConvert.Controls.Add(CreateSectionLabel("CORTAR FIM", trimW + colGap, y, trimW));
-            _panelConvert.Controls.Add(CreateSectionLabel("ÁUDIO", (trimW + colGap) * 2, y, audioW));
+            // Row 2: Tactile 1-click controls — Quality chips (left) + Audio/Rotate/FPS buttons (right)
+            _panelConvert.Controls.Add(CreateSectionLabel("QUALIDADE", 0, y, S(240)));
+            _panelConvert.Controls.Add(CreateSectionLabel("ÁUDIO · ROTAÇÃO · FPS", S(334), y, S(246)));
             y += S(20);
 
-            _txtConvTrimStart = new StyledTextBox(false);
-            _txtConvTrimStart.Placeholder = "00:00";
-            _txtConvTrimStart.Location = new Point(0, y);
-            _txtConvTrimStart.Size = new Size(trimW, S(34));
-            _txtConvTrimStart.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
-            _panelConvert.Controls.Add(_txtConvTrimStart);
+            int chipGap = S(6);
+            int qx = 0;
+            _chipQualHigh = CreateQualityChip("Alta", "high", qx, y, S(54), tip, "Qualidade alta (CRF 18)"); qx += S(54) + chipGap;
+            _chipQualBalanced = CreateQualityChip("Padrão", "balanced", qx, y, S(64), tip, "Qualidade equilibrada (CRF 23)"); qx += S(64) + chipGap;
+            _chipQualCompact = CreateQualityChip("Leve", "compact", qx, y, S(54), tip, "Compacta / WhatsApp (CRF 28)"); qx += S(54) + chipGap;
+            _chipQualCopy = CreateQualityChip("Copy", "copy", qx, y, S(56), tip, "Copiar stream sem recodificar (instantâneo)");
+            _chipQualBalanced.IsActive = true;
+
+            // Right quick toggles: Mute | Normalize | Rotate cycle | FPS cycle
+            int rx = S(334);
+            _btnConvMute = new IconButton(IconKind.MuteAudio, "Mutar áudio do vídeo");
+            _btnConvMute.Location = new Point(rx, y);
+            _btnConvMute.Size = new Size(S(32), S(32));
+            _btnConvMute.Click += delegate
+            {
+                _btnConvMute.IsActive = !_btnConvMute.IsActive;
+                if (_btnConvMute.IsActive) _btnConvNormalize.IsActive = false;
+            };
+            _panelConvert.Controls.Add(_btnConvMute);
+            tip.SetToolTip(_btnConvMute, "Mutar vídeo (remover áudio) — desligado mantém áudio original");
+            rx += S(32) + chipGap;
+
+            _btnConvNormalize = new IconButton(IconKind.NormalizeAudio, "Normalizar volume (loudnorm)");
+            _btnConvNormalize.Location = new Point(rx, y);
+            _btnConvNormalize.Size = new Size(S(32), S(32));
+            _btnConvNormalize.Click += delegate
+            {
+                _btnConvNormalize.IsActive = !_btnConvNormalize.IsActive;
+                if (_btnConvNormalize.IsActive) _btnConvMute.IsActive = false;
+            };
+            _panelConvert.Controls.Add(_btnConvNormalize);
+            tip.SetToolTip(_btnConvNormalize, "Normalizar volume (loudnorm) — desligado mantém volume original");
+            rx += S(32) + chipGap;
+
+            _btnConvRotate = new ChipButton("↻ 0°");
+            _btnConvRotate.Location = new Point(rx, y);
+            _btnConvRotate.Size = new Size(S(68), S(32));
+            _btnConvRotate.Click += delegate
+            {
+                _convRotStep = (_convRotStep + 1) % 4;
+                string[] labels = new string[] { "↻ 0°", "↻ 90°", "↻ 180°", "↺ 90°" };
+                _btnConvRotate.Text = labels[_convRotStep];
+                _btnConvRotate.IsActive = (_convRotStep != 0);
+            };
+            _panelConvert.Controls.Add(_btnConvRotate);
+            tip.SetToolTip(_btnConvRotate, "Clique para alternar rotação: 0° → 90° → 180° → 270°");
+            rx += S(68) + chipGap;
+
+            _btnConvFps = new ChipButton("FPS");
+            _btnConvFps.Location = new Point(rx, y);
+            _btnConvFps.Size = new Size(contentW - rx, S(32));
+            _btnConvFps.Click += delegate
+            {
+                _convFpsStep = (_convFpsStep + 1) % 4;
+                string[] labels = new string[] { "FPS", "60 fps", "30 fps", "24 fps" };
+                _btnConvFps.Text = labels[_convFpsStep];
+                _btnConvFps.IsActive = (_convFpsStep != 0);
+            };
+            _panelConvert.Controls.Add(_btnConvFps);
+            tip.SetToolTip(_btnConvFps, "Clique para alterar FPS: Original → 60 → 30 → 24 fps");
+            y += S(46);
+
+            // Row 3: Compact Trim header (label + inline Start/End boxes) + Visual RangeTrimSlider
+            int miniTrimW = S(78);
+            _panelConvert.Controls.Add(CreateSectionLabel("CORTAR TRECHO", 0, y + S(6), S(160)));
 
             _txtConvTrimEnd = new StyledTextBox(false);
-            _txtConvTrimEnd.Placeholder = "00:30";
-            _txtConvTrimEnd.Location = new Point(trimW + colGap, y);
-            _txtConvTrimEnd.Size = new Size(trimW, S(34));
+            _txtConvTrimEnd.Placeholder = "Fim";
+            _txtConvTrimEnd.Size = new Size(miniTrimW, S(28));
+            _txtConvTrimEnd.Location = new Point(contentW - miniTrimW, y);
             _txtConvTrimEnd.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
             _panelConvert.Controls.Add(_txtConvTrimEnd);
 
-            _cmbConvAudio = new CleanSelectBox();
-            _cmbConvAudio.Location = new Point((trimW + colGap) * 2, y);
-            _cmbConvAudio.Size = new Size(audioW, S(34));
-            _panelConvert.Controls.Add(_cmbConvAudio);
-            y += S(40);
+            _txtConvTrimStart = new StyledTextBox(false);
+            _txtConvTrimStart.Placeholder = "Início";
+            _txtConvTrimStart.Size = new Size(miniTrimW, S(28));
+            _txtConvTrimStart.Location = new Point(_txtConvTrimEnd.Left - miniTrimW - S(8), y);
+            _txtConvTrimStart.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
+            _panelConvert.Controls.Add(_txtConvTrimStart);
+            y += S(34);
 
             _convTrimSlider = new RangeTrimSlider();
             _convTrimSlider.Location = new Point(0, y);
@@ -913,9 +980,9 @@ namespace YtDlpSimple
             _btnOpenConvFolder.Size = new Size(btnOpenW, S(42));
             _btnOpenConvFolder.Click += delegate
             {
-                string dir = _chkSameFolder.Checked && _convInputFiles.Count > 0
+                string dir = _sameFolderAsInput && _convInputFiles.Count > 0
                     ? Path.GetDirectoryName(_convInputFiles[0])
-                    : _txtConvFolder.Text.Trim();
+                    : (_sameFolderAsInput ? _txtFolder.Text.Trim() : _customConvFolder);
                 OpenExplorerDir(dir);
             };
             _panelConvert.Controls.Add(_btnOpenConvFolder);
@@ -923,6 +990,44 @@ namespace YtDlpSimple
 
             _panelConvert.Height = y + S(44);
             _mainCard.Controls.Add(_panelConvert);
+        }
+
+        private ChipButton CreateQualityChip(string label, string key, int x, int y, int width, ToolTip tip, string tooltipText)
+        {
+            ChipButton chip = new ChipButton(label);
+            chip.Location = new Point(x, y);
+            chip.Size = new Size(width, S(32));
+            chip.Click += delegate { SelectConvertQuality(key); };
+            _panelConvert.Controls.Add(chip);
+            tip.SetToolTip(chip, tooltipText);
+            return chip;
+        }
+
+        private void SelectConvertQuality(string key)
+        {
+            _convQualityKey = key;
+            _chipQualHigh.IsActive = (key == "high");
+            _chipQualBalanced.IsActive = (key == "balanced");
+            _chipQualCompact.IsActive = (key == "compact");
+            _chipQualCopy.IsActive = (key == "copy");
+        }
+
+        private void UpdateConvFolderState()
+        {
+            _btnSameFolder.IsActive = _sameFolderAsInput;
+            if (_sameFolderAsInput)
+            {
+                _txtConvFolder.Text = "Mesma pasta do arquivo original";
+                _txtConvFolder.Inner.ReadOnly = true;
+                _txtConvFolder.Inner.ForeColor = BrandTheme.MutedForeground;
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(_customConvFolder)) _customConvFolder = _txtFolder.Text.Trim();
+                _txtConvFolder.Text = _customConvFolder;
+                _txtConvFolder.Inner.ReadOnly = false;
+                _txtConvFolder.Inner.ForeColor = BrandTheme.Foreground;
+            }
         }
 
         private void SwitchTab(ActiveTab tab)
@@ -1007,6 +1112,7 @@ namespace YtDlpSimple
 
             _chkPlaylist.Location = new Point(0, dy + S(4));
             _btnToggleAdvanced.Location = new Point(contentW - _btnToggleAdvanced.Width, dy);
+            _lblAdvancedHint.Location = new Point(_btnToggleAdvanced.Left - _lblAdvancedHint.Width - S(4), dy + S(4));
             dy += S(34);
 
             _panelAdvanced.Visible = _advancedExpanded;
@@ -1214,12 +1320,6 @@ namespace YtDlpSimple
             _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_ogg", "OGG · Vorbis", "ogg", true, false, false, false, false));
             _cmbConvFormat.SelectedIndex = 1;
 
-            _cmbConvQuality.Items.Add(new OptionItem("high", "Alta (CRF 18)", "", false));
-            _cmbConvQuality.Items.Add(new OptionItem("balanced", "Equilibrada (CRF 23)", "", false));
-            _cmbConvQuality.Items.Add(new OptionItem("compact", "Compacta / WhatsApp (CRF 28)", "", false));
-            _cmbConvQuality.Items.Add(new OptionItem("copy", "Copiar stream (instantâneo)", "", false));
-            _cmbConvQuality.SelectedIndex = 1;
-
             _cmbConvRes.Items.Add(new OptionItem("orig", "Original (manter)", "", false));
             _cmbConvRes.Items.Add(new OptionItem("2160", "4K (2160p)", "", false));
             _cmbConvRes.Items.Add(new OptionItem("1080", "1080p (Full HD)", "", false));
@@ -1227,23 +1327,6 @@ namespace YtDlpSimple
             _cmbConvRes.Items.Add(new OptionItem("480", "480p", "", false));
             _cmbConvRes.Items.Add(new OptionItem("vertical", "Vertical 1080x1920 (Reels/Shorts)", "", false));
             _cmbConvRes.SelectedIndex = 0;
-
-            _cmbConvFps.Items.Add(new OptionItem("orig", "Original", "", false));
-            _cmbConvFps.Items.Add(new OptionItem("60", "60 fps", "", false));
-            _cmbConvFps.Items.Add(new OptionItem("30", "30 fps", "", false));
-            _cmbConvFps.Items.Add(new OptionItem("24", "24 fps", "", false));
-            _cmbConvFps.SelectedIndex = 0;
-
-            _cmbConvRot.Items.Add(new OptionItem("none", "Normal", "", false));
-            _cmbConvRot.Items.Add(new OptionItem("cw90", "90° horário", "", false));
-            _cmbConvRot.Items.Add(new OptionItem("ccw90", "90° anti-horário", "", false));
-            _cmbConvRot.Items.Add(new OptionItem("rot180", "180°", "", false));
-            _cmbConvRot.SelectedIndex = 0;
-
-            _cmbConvAudio.Items.Add(new OptionItem("keep", "Manter áudio original", "", false));
-            _cmbConvAudio.Items.Add(new OptionItem("loudnorm", "Normalizar volume (loudnorm)", "", false));
-            _cmbConvAudio.Items.Add(new OptionItem("mute", "Remover áudio (mudo)", "", false));
-            _cmbConvAudio.SelectedIndex = 0;
         }
 
         private void ResetQualityPresets()
@@ -1269,13 +1352,6 @@ namespace YtDlpSimple
                 _cmbQuality.SelectedIndex = 0;
             }
             SaveConfig();
-        }
-
-        private void UpdateConvFolderEnabled()
-        {
-            bool custom = !_chkSameFolder.Checked;
-            _txtConvFolder.Enabled = custom && !_isBusy;
-            _btnBrowseConvFolder.Enabled = custom && !_isBusy;
         }
 
         private void OnFormDragEnter(object sender, DragEventArgs e)
@@ -1373,37 +1449,41 @@ namespace YtDlpSimple
         {
             string defaultDownloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             _txtFolder.Text = defaultDownloads;
-            _txtConvFolder.Text = defaultDownloads;
+            _customConvFolder = defaultDownloads;
 
             try
             {
-                if (!File.Exists(_configPath)) return;
-                string[] lines = File.ReadAllLines(_configPath, Encoding.UTF8);
-                foreach (string line in lines)
+                if (File.Exists(_configPath))
                 {
-                    int idx = line.IndexOf('=');
-                    if (idx <= 0) continue;
-                    string key = line.Substring(0, idx).Trim();
-                    string val = line.Substring(idx + 1).Trim();
-                    if (key == "folder" && !string.IsNullOrEmpty(val))
+                    string[] lines = File.ReadAllLines(_configPath, Encoding.UTF8);
+                    foreach (string line in lines)
                     {
-                        _txtFolder.Text = val;
-                    }
-                    else if (key == "conv_folder" && !string.IsNullOrEmpty(val))
-                    {
-                        _txtConvFolder.Text = val;
-                    }
-                    else if (key == "format")
-                    {
-                        for (int i = 0; i < _cmbFormat.Items.Count; i++)
+                        int idx = line.IndexOf('=');
+                        if (idx <= 0) continue;
+                        string key = line.Substring(0, idx).Trim();
+                        string val = line.Substring(idx + 1).Trim();
+                        if (key == "folder" && !string.IsNullOrEmpty(val))
                         {
-                            FormatPreset p = _cmbFormat.Items[i] as FormatPreset;
-                            if (p != null && !p.IsSeparator && p.Key == val) { _cmbFormat.SelectedIndex = i; break; }
+                            _txtFolder.Text = val;
+                        }
+                        else if (key == "conv_folder" && !string.IsNullOrEmpty(val))
+                        {
+                            _customConvFolder = val;
+                        }
+                        else if (key == "format")
+                        {
+                            for (int i = 0; i < _cmbFormat.Items.Count; i++)
+                            {
+                                FormatPreset p = _cmbFormat.Items[i] as FormatPreset;
+                                if (p != null && !p.IsSeparator && p.Key == val) { _cmbFormat.SelectedIndex = i; break; }
+                            }
                         }
                     }
                 }
             }
             catch { }
+
+            UpdateConvFolderState();
         }
 
         private void SaveConfig()
@@ -1414,9 +1494,13 @@ namespace YtDlpSimple
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 FormatPreset p = _cmbFormat.SelectedItem as FormatPreset;
                 string fmtKey = (p != null && !p.IsSeparator) ? p.Key : "video_mp4_compat";
+                if (!_sameFolderAsInput && !string.IsNullOrWhiteSpace(_txtConvFolder.Text))
+                {
+                    _customConvFolder = _txtConvFolder.Text.Trim();
+                }
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("folder=" + _txtFolder.Text.Trim());
-                sb.AppendLine("conv_folder=" + _txtConvFolder.Text.Trim());
+                sb.AppendLine("conv_folder=" + _customConvFolder);
                 sb.AppendLine("format=" + fmtKey);
                 File.WriteAllText(_configPath, sb.ToString(), Encoding.UTF8);
             }
@@ -2150,8 +2234,8 @@ namespace YtDlpSimple
                 return;
             }
 
-            bool sameFolder = _chkSameFolder.Checked;
-            string customOutDir = _txtConvFolder.Text.Trim();
+            bool sameFolder = _sameFolderAsInput;
+            string customOutDir = sameFolder ? "" : _txtConvFolder.Text.Trim();
             if (!sameFolder)
             {
                 if (string.IsNullOrEmpty(customOutDir)) { SetStatus("Escolha uma pasta de saída.", true); return; }
@@ -2167,13 +2251,15 @@ namespace YtDlpSimple
             ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
             if (fmt == null || fmt.IsSeparator) return;
 
-            string qualKey = GetSelectedOptionKey(_cmbConvQuality);
+            string qualKey = _convQualityKey;
             string resKey = GetSelectedOptionKey(_cmbConvRes);
-            string fpsKey = GetSelectedOptionKey(_cmbConvFps);
-            string rotKey = GetSelectedOptionKey(_cmbConvRot);
+            string[] fpsKeys = new string[] { "orig", "60", "30", "24" };
+            string fpsKey = fpsKeys[_convFpsStep];
+            string[] rotKeys = new string[] { "none", "cw90", "rot180", "ccw90" };
+            string rotKey = rotKeys[_convRotStep];
             string trimStart = _txtConvTrimStart.Text.Trim();
             string trimEnd = _txtConvTrimEnd.Text.Trim();
-            string audioKey = GetSelectedOptionKey(_cmbConvAudio);
+            string audioKey = _btnConvMute.IsActive ? "mute" : (_btnConvNormalize.IsActive ? "loudnorm" : "keep");
 
             _isBusy = true;
             _isRunningAction = true;
@@ -2396,18 +2482,22 @@ namespace YtDlpSimple
             // Convert tab
             _btnPickFiles.Enabled = !busy;
             _btnClearFiles.Enabled = !busy;
-            _chkSameFolder.Enabled = !busy;
-            _txtConvFolder.Enabled = !busy && !_chkSameFolder.Checked;
-            _btnBrowseConvFolder.Enabled = !busy && !_chkSameFolder.Checked;
+            _btnSameFolder.Enabled = !busy;
+            _txtConvFolder.Enabled = !busy;
+            _btnBrowseConvFolder.Enabled = !busy;
             _cmbConvFormat.Enabled = !busy;
-            _cmbConvQuality.Enabled = !busy;
             _cmbConvRes.Enabled = !busy;
-            _cmbConvFps.Enabled = !busy;
-            _cmbConvRot.Enabled = !busy;
+            _chipQualHigh.Enabled = !busy;
+            _chipQualBalanced.Enabled = !busy;
+            _chipQualCompact.Enabled = !busy;
+            _chipQualCopy.Enabled = !busy;
+            _btnConvMute.Enabled = !busy;
+            _btnConvNormalize.Enabled = !busy;
+            _btnConvRotate.Enabled = !busy;
+            _btnConvFps.Enabled = !busy;
             _txtConvTrimStart.Enabled = !busy;
             _txtConvTrimEnd.Enabled = !busy;
             _convTrimSlider.Enabled = !busy;
-            _cmbConvAudio.Enabled = !busy;
 
             if (canCancel)
             {

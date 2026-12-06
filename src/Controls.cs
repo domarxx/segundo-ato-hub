@@ -1513,7 +1513,11 @@ namespace YtDlpSimple
         Trash,
         Refresh,
         Terminal,
-        Sliders
+        Sliders,
+        SameFolder,
+        MuteAudio,
+        NormalizeAudio,
+        Rotate
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1762,6 +1766,50 @@ namespace YtDlpSimple
                             g.FillEllipse(b, cx + 0.5f, cy + 1f, 4f, 4f);
                         }
                         break;
+
+                    case IconKind.SameFolder:
+                        // Link / Anchor to original file folder
+                        g.DrawArc(p, cx - 6.5f, cy - 3.2f, 6.4f, 6.4f, 90, 180);
+                        g.DrawArc(p, cx + 0.1f, cy - 3.2f, 6.4f, 6.4f, 270, 180);
+                        g.DrawLine(p, cx - 3.3f, cy - 3.2f, cx + 3.3f, cy - 3.2f);
+                        g.DrawLine(p, cx - 3.3f, cy + 3.2f, cx + 3.3f, cy + 3.2f);
+                        g.DrawLine(p, cx - 2.2f, cy, cx + 2.2f, cy);
+                        break;
+
+                    case IconKind.MuteAudio:
+                        // Speaker with X
+                        g.DrawPolygon(p, new PointF[]
+                        {
+                            new PointF(cx - 6.2f, cy - 2.2f),
+                            new PointF(cx - 3.4f, cy - 2.2f),
+                            new PointF(cx - 0.5f, cy - 5.2f),
+                            new PointF(cx - 0.5f, cy + 5.2f),
+                            new PointF(cx - 3.4f, cy + 2.2f),
+                            new PointF(cx - 6.2f, cy + 2.2f)
+                        });
+                        g.DrawLine(p, cx + 2.0f, cy - 2.5f, cx + 6.5f, cy + 2.5f);
+                        g.DrawLine(p, cx + 6.5f, cy - 2.5f, cx + 2.0f, cy + 2.5f);
+                        break;
+
+                    case IconKind.NormalizeAudio:
+                        // Audio equalizer / loudnorm waves
+                        g.DrawLine(p, cx - 5.5f, cy - 1.8f, cx - 5.5f, cy + 1.8f);
+                        g.DrawLine(p, cx - 2.8f, cy - 4.8f, cx - 2.8f, cy + 4.8f);
+                        g.DrawLine(p, cx, cy - 3.2f, cx, cy + 3.2f);
+                        g.DrawLine(p, cx + 2.8f, cy - 5.6f, cx + 2.8f, cy + 5.6f);
+                        g.DrawLine(p, cx + 5.5f, cy - 2.2f, cx + 5.5f, cy + 2.2f);
+                        break;
+
+                    case IconKind.Rotate:
+                        // Rotate clockwise 90deg icon
+                        g.DrawArc(p, cx - 5.2f, cy - 5.2f, 10.4f, 10.4f, -155, 275);
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(cx + 2.0f, cy - 5.4f),
+                            new PointF(cx + 5.4f, cy - 4.8f),
+                            new PointF(cx + 4.4f, cy - 1.6f)
+                        });
+                        break;
                 }
             }
         }
@@ -1769,6 +1817,93 @@ namespace YtDlpSimple
         protected override void Dispose(bool disposing)
         {
             if (disposing && _animTimer != null) { _animTimer.Stop(); _animTimer.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
+    // Compact selectable chip button (used for Quality presets & FPS/Rotation quick toggles)
+    class ChipButton : Control
+    {
+        private bool _hover = false;
+        private bool _pressed = false;
+        private bool _isActive = false;
+        private readonly Font _font;
+
+        public ChipButton(string text)
+        {
+            Text = text;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            BackColor = BrandTheme.Background;
+            _font = BrandAssets.CreateBodyFont(8.1f, FontStyle.Bold);
+            Size = new Size(56, 30);
+        }
+
+        public bool IsActive
+        {
+            get { return _isActive; }
+            set { if (_isActive != value) { _isActive = value; Invalidate(); } }
+        }
+
+        public override string Text
+        {
+            get { return base.Text; }
+            set { base.Text = value; Invalidate(); }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _pressed = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
+
+            float shrink = _pressed ? 0.9f : 0f;
+            RectangleF rect = new RectangleF(0.5f + shrink, 0.5f + shrink, Width - 1.5f - (shrink * 2f), Height - 1.5f - (shrink * 2f));
+            float radius = 8f;
+
+            Color bg;
+            Color border;
+            Color fg;
+
+            if (!Enabled)
+            {
+                bg = Color.FromArgb(110, 18, 18, 24);
+                border = Color.FromArgb(18, 255, 255, 255);
+                fg = Color.FromArgb(85, 85, 96);
+            }
+            else if (_isActive)
+            {
+                bg = _hover ? Color.FromArgb(76, 225, 29, 59) : Color.FromArgb(56, 225, 29, 59);
+                border = BrandTheme.Accent;
+                fg = BrandTheme.Foreground;
+            }
+            else
+            {
+                bg = _hover ? BrandTheme.SecondaryHover : BrandTheme.Surface;
+                border = _hover ? Color.FromArgb(95, 255, 255, 255) : BrandTheme.Border;
+                fg = _hover ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+            }
+
+            using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, radius))
+            using (SolidBrush sb = new SolidBrush(bg))
+            using (Pen pen = new Pen(border, 1f))
+            {
+                g.FillPath(sb, path);
+                g.DrawPath(pen, path);
+            }
+
+            TextRenderer.DrawText(g, Text, _font, new Rectangle(2, 0, Width - 4, Height), fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _font != null) _font.Dispose();
             base.Dispose(disposing);
         }
     }
