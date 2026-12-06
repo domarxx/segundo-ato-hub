@@ -232,11 +232,13 @@ namespace YtDlpSimple
         private Font _verFont;
         private Font _badgeFont;
 
-        // Integrated window controls (minimize & close) + clickable brand logo
+        // Integrated window controls (minimize & close) + clickable brand logo with tooltip
         private RectangleF _logoRect;
         private RectangleF _minRect;
         private RectangleF _closeRect;
         private int _hoverWinBtn = 0; // 0=none, 1=min, 2=close, 3=logo
+        private readonly ToolTip _logoTip;
+        private string _activeTipText = "";
 
         public BrandHeader()
         {
@@ -245,6 +247,10 @@ namespace YtDlpSimple
             _subFont = BrandAssets.CreateBodyFont(8.4f, FontStyle.Bold);
             _verFont = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
             _badgeFont = BrandAssets.CreateBodyFont(7.5f, FontStyle.Bold);
+
+            _logoTip = new ToolTip();
+            _logoTip.InitialDelay = 220;
+            _logoTip.AutoPopDelay = 7000;
 
             _watch = Stopwatch.StartNew();
             _lastTickMs = _watch.ElapsedMilliseconds;
@@ -297,6 +303,14 @@ namespace YtDlpSimple
             if (next != _hoverWinBtn)
             {
                 _hoverWinBtn = next;
+                string desiredTip = next == 3
+                    ? "Segundo Ato — Produtora audiovisual & motion design · Clique para acessar 2ato.com.br"
+                    : (next == 1 ? "Minimizar" : (next == 2 ? "Fechar" : ""));
+                if (desiredTip != _activeTipText)
+                {
+                    _activeTipText = desiredTip;
+                    _logoTip.SetToolTip(this, desiredTip);
+                }
                 Invalidate();
             }
         }
@@ -308,6 +322,11 @@ namespace YtDlpSimple
             {
                 _hoverWinBtn = 0;
                 Cursor = Cursors.Default;
+                if (!string.IsNullOrEmpty(_activeTipText))
+                {
+                    _activeTipText = "";
+                    _logoTip.SetToolTip(this, "");
+                }
                 Invalidate();
             }
         }
@@ -505,6 +524,7 @@ namespace YtDlpSimple
             if (disposing)
             {
                 if (_spinTimer != null) { _spinTimer.Stop(); _spinTimer.Dispose(); }
+                if (_logoTip != null) _logoTip.Dispose();
                 if (_subFont != null) _subFont.Dispose();
                 if (_verFont != null) _verFont.Dispose();
                 if (_badgeFont != null) _badgeFont.Dispose();

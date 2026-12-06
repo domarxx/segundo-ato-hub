@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.6.2.0")]
-[assembly: AssemblyFileVersion("2.6.2.0")]
+[assembly: AssemblyVersion("2.7.0.0")]
+[assembly: AssemblyFileVersion("2.7.0.0")]
 
 namespace YtDlpSimple
 {
@@ -117,20 +117,23 @@ namespace YtDlpSimple
         private CrispLabel _lblAdvancedHint;
         private IconButton _btnToggleAdvanced;
 
-        // Advanced yt-dlp panel (collapsible)
+        // Advanced yt-dlp panel (collapsible — tactile chips matching Converter tab)
         private GlassPanel _panelAdvanced;
         private RangeTrimSlider _dlTrimSlider;
         private bool _syncingDlTrim = false;
         private StyledTextBox _txtDlTrimStart;
         private StyledTextBox _txtDlTrimEnd;
-        private CleanSelectBox _cmbSubtitles;
+        private ChipButton _chipSubEmbed;
+        private ChipButton _chipSubSrt;
+        private ChipButton _chipSubAuto;
+        private ChipButton _chipSbSponsor;
+        private ChipButton _chipSbAll;
+        private ChipButton _chipEmbedMeta;
+        private ChipButton _chipSplitChapters;
         private CleanSelectBox _cmbCookies;
-        private CleanSelectBox _cmbSponsorBlock;
         private StyledTextBox _txtRateLimit;
         private StyledTextBox _txtProxy;
         private StyledTextBox _txtOutputTemplate;
-        private CleanCheckBox _chkEmbedThumbMeta;
-        private CleanCheckBox _chkSplitChapters;
 
         private PillButton _btnDownload;
         private IconButton _btnOpenFolder;
@@ -573,7 +576,7 @@ namespace YtDlpSimple
             tip.SetToolTip(_lblAdvancedHint, "Abrir ou ocultar opções avançadas");
 
             // Collapsible Advanced Panel
-            BuildAdvancedPanel(contentW);
+            BuildAdvancedPanel(contentW, tip);
             _panelDownload.Controls.Add(_panelAdvanced);
 
             // Action Buttons (1 primary CTA + compact open-folder icon button)
@@ -599,7 +602,7 @@ namespace YtDlpSimple
             _mainCard.Controls.Add(_panelDownload);
         }
 
-        private void BuildAdvancedPanel(int contentW)
+        private void BuildAdvancedPanel(int contentW, ToolTip tip)
         {
             _panelAdvanced = new GlassPanel();
             _panelAdvanced.DrawGlassCard = true;
@@ -607,14 +610,30 @@ namespace YtDlpSimple
             _panelAdvanced.Width = contentW;
             _panelAdvanced.Visible = false;
 
-            int pad = S(12);
+            int pad = S(14);
             int innerW = contentW - (pad * 2);
             int colGap = S(10);
-            int y = S(10);
+            int chipGap = S(6);
+            int y = S(12);
 
-            // Visual Trim Range Slider (synced bidirectionally with Start/End fields)
-            _panelAdvanced.Controls.Add(CreateSectionLabel("CORTAR TRECHO (TIMELINE VISUAL)", pad, y, innerW));
-            y += S(17);
+            // Row 1: Compact Trim header (label + inline Start/End boxes) + Visual RangeTrimSlider
+            int miniTrimW = S(78);
+            _panelAdvanced.Controls.Add(CreateSectionLabel("CORTAR TRECHO", pad, y + S(6), S(160)));
+
+            _txtDlTrimEnd = new StyledTextBox(false);
+            _txtDlTrimEnd.Placeholder = "Fim";
+            _txtDlTrimEnd.Size = new Size(miniTrimW, S(28));
+            _txtDlTrimEnd.Location = new Point(pad + innerW - miniTrimW, y);
+            _txtDlTrimEnd.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
+            _panelAdvanced.Controls.Add(_txtDlTrimEnd);
+
+            _txtDlTrimStart = new StyledTextBox(false);
+            _txtDlTrimStart.Placeholder = "Início";
+            _txtDlTrimStart.Size = new Size(miniTrimW, S(28));
+            _txtDlTrimStart.Location = new Point(_txtDlTrimEnd.Left - miniTrimW - S(8), y);
+            _txtDlTrimStart.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
+            _panelAdvanced.Controls.Add(_txtDlTrimStart);
+            y += S(32);
 
             _dlTrimSlider = new RangeTrimSlider();
             _dlTrimSlider.Location = new Point(pad, y);
@@ -636,97 +655,132 @@ namespace YtDlpSimple
                 _syncingDlTrim = false;
             };
             _panelAdvanced.Controls.Add(_dlTrimSlider);
-            y += S(40);
+            y += S(44);
 
-            // Row A: Trim Start | Trim End | Subtitles
-            int trimW = S(104);
-            int subsW = innerW - (trimW * 2) - (colGap * 2);
+            // Row 2: Tactile 1-click chips — Subtitles (left) | SponsorBlock (mid) | Extras (right)
+            int subStartX = pad;
+            int sbStartX = pad + S(200);
+            int extStartX = pad + S(366);
 
-            _panelAdvanced.Controls.Add(CreateSectionLabel("INÍCIO", pad, y, trimW));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("FIM", pad + trimW + colGap, y, trimW));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("LEGENDAS", pad + (trimW + colGap) * 2, y, subsW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("LEGENDAS (PT/EN)", subStartX, y, S(188)));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("SPONSORBLOCK", sbStartX, y, S(156)));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("EXTRAS", extStartX, y, innerW - S(366)));
             y += S(18);
 
-            _txtDlTrimStart = new StyledTextBox(false);
-            _txtDlTrimStart.Placeholder = "00:00";
-            _txtDlTrimStart.Location = new Point(pad, y);
-            _txtDlTrimStart.Size = new Size(trimW, S(30));
-            _txtDlTrimStart.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
-            _panelAdvanced.Controls.Add(_txtDlTrimStart);
+            // Subtitles chips
+            _chipSubEmbed = new ChipButton("Embutir");
+            _chipSubEmbed.Location = new Point(subStartX, y);
+            _chipSubEmbed.Size = new Size(S(66), S(30));
+            _chipSubEmbed.Click += delegate
+            {
+                _chipSubEmbed.IsActive = !_chipSubEmbed.IsActive;
+                if (_chipSubEmbed.IsActive) _chipSubSrt.IsActive = false;
+                if (!_chipSubEmbed.IsActive && !_chipSubSrt.IsActive) _chipSubAuto.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSubEmbed);
+            tip.SetToolTip(_chipSubEmbed, "Embutir legendas no arquivo de vídeo (PT/EN)");
 
-            _txtDlTrimEnd = new StyledTextBox(false);
-            _txtDlTrimEnd.Placeholder = "01:30";
-            _txtDlTrimEnd.Location = new Point(pad + trimW + colGap, y);
-            _txtDlTrimEnd.Size = new Size(trimW, S(30));
-            _txtDlTrimEnd.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
-            _panelAdvanced.Controls.Add(_txtDlTrimEnd);
+            _chipSubSrt = new ChipButton(".SRT");
+            _chipSubSrt.Location = new Point(_chipSubEmbed.Right + chipGap, y);
+            _chipSubSrt.Size = new Size(S(50), S(30));
+            _chipSubSrt.Click += delegate
+            {
+                _chipSubSrt.IsActive = !_chipSubSrt.IsActive;
+                if (_chipSubSrt.IsActive) _chipSubEmbed.IsActive = false;
+                if (!_chipSubEmbed.IsActive && !_chipSubSrt.IsActive) _chipSubAuto.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSubSrt);
+            tip.SetToolTip(_chipSubSrt, "Baixar legendas em arquivo .srt separado (PT/EN)");
 
-            _cmbSubtitles = new CleanSelectBox();
-            _cmbSubtitles.Location = new Point(pad + (trimW + colGap) * 2, y);
-            _cmbSubtitles.Size = new Size(subsW, S(30));
-            _panelAdvanced.Controls.Add(_cmbSubtitles);
-            y += S(40);
+            _chipSubAuto = new ChipButton("+Auto");
+            _chipSubAuto.Location = new Point(_chipSubSrt.Right + chipGap, y);
+            _chipSubAuto.Size = new Size(S(56), S(30));
+            _chipSubAuto.Click += delegate
+            {
+                _chipSubAuto.IsActive = !_chipSubAuto.IsActive;
+                if (_chipSubAuto.IsActive && !_chipSubEmbed.IsActive && !_chipSubSrt.IsActive)
+                {
+                    _chipSubEmbed.IsActive = true;
+                }
+            };
+            _panelAdvanced.Controls.Add(_chipSubAuto);
+            tip.SetToolTip(_chipSubAuto, "Incluir legendas geradas automaticamente pelo YouTube");
 
-            // Row B: Cookies | SponsorBlock
-            int halfW = (innerW - colGap) / 2;
-            _panelAdvanced.Controls.Add(CreateSectionLabel("COOKIES DO NAVEGADOR", pad, y));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("SPONSORBLOCK (YOUTUBE)", pad + halfW + colGap, y));
+            // SponsorBlock chips
+            _chipSbSponsor = new ChipButton("Patrocínio");
+            _chipSbSponsor.Location = new Point(sbStartX, y);
+            _chipSbSponsor.Size = new Size(S(82), S(30));
+            _chipSbSponsor.Click += delegate
+            {
+                _chipSbSponsor.IsActive = !_chipSbSponsor.IsActive;
+                if (_chipSbSponsor.IsActive) _chipSbAll.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSbSponsor);
+            tip.SetToolTip(_chipSbSponsor, "Remover segmentos patrocinados (SponsorBlock)");
+
+            _chipSbAll = new ChipButton("Tudo");
+            _chipSbAll.Location = new Point(_chipSbSponsor.Right + chipGap, y);
+            _chipSbAll.Size = new Size(S(56), S(30));
+            _chipSbAll.Click += delegate
+            {
+                _chipSbAll.IsActive = !_chipSbAll.IsActive;
+                if (_chipSbAll.IsActive) _chipSbSponsor.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSbAll);
+            tip.SetToolTip(_chipSbAll, "Remover patrocinadores, intros, outros e avisos (SponsorBlock)");
+
+            // Extras chips
+            _chipEmbedMeta = new ChipButton("Capa/Meta");
+            _chipEmbedMeta.Location = new Point(extStartX, y);
+            _chipEmbedMeta.Size = new Size(S(86), S(30));
+            _chipEmbedMeta.Click += delegate { _chipEmbedMeta.IsActive = !_chipEmbedMeta.IsActive; };
+            _panelAdvanced.Controls.Add(_chipEmbedMeta);
+            tip.SetToolTip(_chipEmbedMeta, "Embutir capa (thumbnail) e metadados no arquivo");
+
+            _chipSplitChapters = new ChipButton("Capítulos");
+            _chipSplitChapters.Location = new Point(_chipEmbedMeta.Right + chipGap, y);
+            _chipSplitChapters.Size = new Size(pad + innerW - (_chipEmbedMeta.Right + chipGap), S(30));
+            _chipSplitChapters.Click += delegate { _chipSplitChapters.IsActive = !_chipSplitChapters.IsActive; };
+            _panelAdvanced.Controls.Add(_chipSplitChapters);
+            tip.SetToolTip(_chipSplitChapters, "Dividir vídeo em arquivos separados por capítulo");
+            y += S(42);
+
+            // Row 3: Cookies (only dropdown needed) | Rate Limit | Proxy | Output Filename Template
+            int cookW = S(132);
+            int rateW = S(84);
+            int proxyW = S(142);
+            int tplW = innerW - cookW - rateW - proxyW - (colGap * 3);
+
+            _panelAdvanced.Controls.Add(CreateSectionLabel("COOKIES", pad, y, cookW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("VELOCIDADE", pad + cookW + colGap, y, rateW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("PROXY", pad + cookW + rateW + (colGap * 2), y, proxyW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("NOME DO ARQUIVO", pad + cookW + rateW + proxyW + (colGap * 3), y, tplW));
             y += S(18);
 
             _cmbCookies = new CleanSelectBox();
             _cmbCookies.Location = new Point(pad, y);
-            _cmbCookies.Size = new Size(halfW, S(30));
+            _cmbCookies.Size = new Size(cookW, S(30));
             _panelAdvanced.Controls.Add(_cmbCookies);
-
-            _cmbSponsorBlock = new CleanSelectBox();
-            _cmbSponsorBlock.Location = new Point(pad + halfW + colGap, y);
-            _cmbSponsorBlock.Size = new Size(innerW - halfW - colGap, S(30));
-            _panelAdvanced.Controls.Add(_cmbSponsorBlock);
-            y += S(40);
-
-            // Row C: Rate Limit | Proxy | Output Template
-            int rateW = S(104);
-            int proxyW = S(178);
-            int tplW = innerW - rateW - proxyW - (colGap * 2);
-
-            _panelAdvanced.Controls.Add(CreateSectionLabel("LIMITE VELOC.", pad, y));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("PROXY", pad + rateW + colGap, y));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("PADRÃO DO NOME DO ARQUIVO", pad + rateW + proxyW + (colGap * 2), y));
-            y += S(18);
 
             _txtRateLimit = new StyledTextBox(false);
             _txtRateLimit.Placeholder = "ex: 5M";
-            _txtRateLimit.Location = new Point(pad, y);
+            _txtRateLimit.Location = new Point(pad + cookW + colGap, y);
             _txtRateLimit.Size = new Size(rateW, S(30));
             _panelAdvanced.Controls.Add(_txtRateLimit);
 
             _txtProxy = new StyledTextBox(false);
             _txtProxy.Placeholder = "http://host:porta";
-            _txtProxy.Location = new Point(pad + rateW + colGap, y);
+            _txtProxy.Location = new Point(pad + cookW + rateW + (colGap * 2), y);
             _txtProxy.Size = new Size(proxyW, S(30));
             _panelAdvanced.Controls.Add(_txtProxy);
 
             _txtOutputTemplate = new StyledTextBox(false);
             _txtOutputTemplate.Text = "%(title)s.%(ext)s";
-            _txtOutputTemplate.Location = new Point(pad + rateW + proxyW + (colGap * 2), y);
+            _txtOutputTemplate.Location = new Point(pad + cookW + rateW + proxyW + (colGap * 3), y);
             _txtOutputTemplate.Size = new Size(tplW, S(30));
             _panelAdvanced.Controls.Add(_txtOutputTemplate);
-            y += S(38);
 
-            // Row D: Embed Thumb/Metadata & Split Chapters
-            _chkEmbedThumbMeta = new CleanCheckBox();
-            _chkEmbedThumbMeta.Text = "Embutir capa e metadados";
-            _chkEmbedThumbMeta.Location = new Point(pad, y);
-            _chkEmbedThumbMeta.Size = new Size(S(240), S(22));
-            _panelAdvanced.Controls.Add(_chkEmbedThumbMeta);
-
-            _chkSplitChapters = new CleanCheckBox();
-            _chkSplitChapters.Text = "Dividir vídeo por capítulos";
-            _chkSplitChapters.Location = new Point(pad + S(254), y);
-            _chkSplitChapters.Size = new Size(S(240), S(22));
-            _panelAdvanced.Controls.Add(_chkSplitChapters);
-
-            _panelAdvanced.Height = y + S(32);
+            _panelAdvanced.Height = y + S(42);
         }
 
         private void BuildConvertTab(int cardPad, int contentW, int gap, ToolTip tip)
@@ -1267,26 +1321,14 @@ namespace YtDlpSimple
 
             ResetQualityPresets();
 
-            _cmbSubtitles.Items.Add(new OptionItem("none", "Sem legendas", "", false));
-            _cmbSubtitles.Items.Add(new OptionItem("embed", "Embutir no vídeo (PT/EN)", "", false));
-            _cmbSubtitles.Items.Add(new OptionItem("srt", "Baixar .srt separado (PT/EN)", "", false));
-            _cmbSubtitles.Items.Add(new OptionItem("embed_auto", "Embutir automáticas (PT/EN)", "", false));
-            _cmbSubtitles.Items.Add(new OptionItem("srt_auto", "Baixar automáticas .srt", "", false));
-            _cmbSubtitles.SelectedIndex = 0;
-
-            _cmbCookies.Items.Add(new OptionItem("none", "Nenhum (padrão)", "", false));
-            _cmbCookies.Items.Add(new OptionItem("chrome", "Google Chrome", "", false));
-            _cmbCookies.Items.Add(new OptionItem("edge", "Microsoft Edge", "", false));
-            _cmbCookies.Items.Add(new OptionItem("firefox", "Mozilla Firefox", "", false));
+            _cmbCookies.Items.Add(new OptionItem("none", "Nenhum", "", false));
+            _cmbCookies.Items.Add(new OptionItem("chrome", "Chrome", "", false));
+            _cmbCookies.Items.Add(new OptionItem("edge", "Edge", "", false));
+            _cmbCookies.Items.Add(new OptionItem("firefox", "Firefox", "", false));
             _cmbCookies.Items.Add(new OptionItem("brave", "Brave", "", false));
             _cmbCookies.Items.Add(new OptionItem("opera", "Opera", "", false));
             _cmbCookies.Items.Add(new OptionItem("vivaldi", "Vivaldi", "", false));
             _cmbCookies.SelectedIndex = 0;
-
-            _cmbSponsorBlock.Items.Add(new OptionItem("none", "Desativado", "", false));
-            _cmbSponsorBlock.Items.Add(new OptionItem("sponsor", "Remover patrocinadores", "", false));
-            _cmbSponsorBlock.Items.Add(new OptionItem("all", "Remover tudo (patrocínio + intro/outro)", "", false));
-            _cmbSponsorBlock.SelectedIndex = 0;
         }
 
         private void PopulateConvertPresets()
@@ -2055,11 +2097,13 @@ namespace YtDlpSimple
             bool allowPlaylist = _chkPlaylist.Checked;
             string trimStart = _txtDlTrimStart.Text.Trim();
             string trimEnd = _txtDlTrimEnd.Text.Trim();
-            string subsKey = GetSelectedOptionKey(_cmbSubtitles);
+            string subsKey = "none";
+            if (_chipSubEmbed.IsActive) subsKey = _chipSubAuto.IsActive ? "embed_auto" : "embed";
+            else if (_chipSubSrt.IsActive) subsKey = _chipSubAuto.IsActive ? "srt_auto" : "srt";
             string cookiesKey = GetSelectedOptionKey(_cmbCookies);
-            string sbKey = GetSelectedOptionKey(_cmbSponsorBlock);
-            bool embedMeta = _chkEmbedThumbMeta.Checked;
-            bool splitChap = _chkSplitChapters.Checked;
+            string sbKey = _chipSbAll.IsActive ? "all" : (_chipSbSponsor.IsActive ? "sponsor" : "none");
+            bool embedMeta = _chipEmbedMeta.IsActive;
+            bool splitChap = _chipSplitChapters.IsActive;
             string rateLimit = _txtRateLimit.Text.Trim();
             string proxyUrl = _txtProxy.Text.Trim();
             string outTpl = _txtOutputTemplate.Text.Trim();

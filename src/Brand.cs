@@ -234,33 +234,36 @@ namespace YtDlpSimple
             Rectangle srcRect = new Rectangle(offset.X, offset.Y, ctrl.Width, ctrl.Height);
             g.DrawImage(bg, destRect, srcRect, GraphicsUnit.Pixel);
 
-            // If control lives inside a GlassPanel card, also composite the card's dark glass fill behind it
+            // Composite ALL ancestor GlassPanel cards (outermost -> innermost) so nested cards & controls have zero pointed corner artifacts
+            List<GlassPanel> glassAncestors = new List<GlassPanel>();
             Control ancestor = ctrl.Parent;
             while (ancestor != null && ancestor != form)
             {
                 GlassPanel gp = ancestor as GlassPanel;
-                if (gp != null && gp.DrawGlassCard)
-                {
-                    Point rel = Point.Empty;
-                    Control p = ctrl;
-                    while (p != null && p != gp)
-                    {
-                        rel.X += p.Left;
-                        rel.Y += p.Top;
-                        p = p.Parent;
-                    }
-                    RectangleF cardRect = new RectangleF(-rel.X, -rel.Y, gp.Width, gp.Height);
-                    using (LinearGradientBrush cardFill = new LinearGradientBrush(
-                        cardRect,
-                        Color.FromArgb(148, 20, 20, 26),
-                        Color.FromArgb(178, 10, 10, 14),
-                        LinearGradientMode.Vertical))
-                    {
-                        g.FillRectangle(cardFill, 0, 0, ctrl.Width, ctrl.Height);
-                    }
-                    break;
-                }
+                if (gp != null && gp.DrawGlassCard) glassAncestors.Add(gp);
                 ancestor = ancestor.Parent;
+            }
+
+            for (int i = glassAncestors.Count - 1; i >= 0; i--)
+            {
+                GlassPanel gp = glassAncestors[i];
+                Point rel = Point.Empty;
+                Control p = ctrl;
+                while (p != null && p != gp)
+                {
+                    rel.X += p.Left;
+                    rel.Y += p.Top;
+                    p = p.Parent;
+                }
+                RectangleF cardRect = new RectangleF(-rel.X, -rel.Y, gp.Width, gp.Height);
+                using (LinearGradientBrush cardFill = new LinearGradientBrush(
+                    cardRect,
+                    Color.FromArgb(148, 20, 20, 26),
+                    Color.FromArgb(178, 10, 10, 14),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillRectangle(cardFill, 0, 0, ctrl.Width, ctrl.Height);
+                }
             }
         }
     }
