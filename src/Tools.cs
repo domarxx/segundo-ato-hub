@@ -17,7 +17,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.7.1";
+        public const string Version = "2.7.2";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-ytdlp-simple";
@@ -654,7 +654,7 @@ namespace YtDlpSimple
                 vf.Add("fps=" + fpsVal);
 
                 string scaleFilter = GetScaleFilter(o.ResolutionKey, true);
-                vf.Add(string.IsNullOrEmpty(scaleFilter) ? "scale=640:-1:flags=lanczos" : (scaleFilter + ":flags=lanczos"));
+                vf.Add(string.IsNullOrEmpty(scaleFilter) ? "scale=640:-1:flags=lanczos" : scaleFilter);
 
                 string chain = string.Join(",", vf.ToArray());
                 args.Add("-vf");
@@ -765,14 +765,15 @@ namespace YtDlpSimple
 
         private static string GetScaleFilter(string key, bool isGif)
         {
-            if (key == "2160") return "scale=-2:2160";
-            if (key == "1080") return "scale=-2:1080";
-            if (key == "720") return "scale=-2:720";
-            if (key == "480") return "scale=-2:480";
+            string suffix = isGif ? ":flags=lanczos" : "";
+            if (key == "2160") return "scale=-2:2160" + suffix;
+            if (key == "1080") return "scale=-2:1080" + suffix;
+            if (key == "720") return "scale=-2:720" + suffix;
+            if (key == "480") return "scale=-2:480" + suffix;
             if (key == "vertical")
             {
                 return isGif
-                    ? "scale=540:960:force_original_aspect_ratio=decrease,pad=540:960:(ow-iw)/2:(oh-ih)/2:black"
+                    ? "scale=540:960:force_original_aspect_ratio=decrease:flags=lanczos,pad=540:960:(ow-iw)/2:(oh-ih)/2:black"
                     : "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black";
             }
             return "";
@@ -801,7 +802,38 @@ namespace YtDlpSimple
         public static string QuoteArg(string value)
         {
             if (string.IsNullOrEmpty(value)) return "\"\"";
-            return "\"" + value.Replace("\"", "\\\"") + "\"";
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            int backslashes = 0;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '\\')
+                {
+                    backslashes++;
+                }
+                else if (c == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0)
+                    {
+                        sb.Append('\\', backslashes);
+                        backslashes = 0;
+                    }
+                    sb.Append(c);
+                }
+            }
+            if (backslashes > 0)
+            {
+                sb.Append('\\', backslashes * 2);
+            }
+            sb.Append('"');
+            return sb.ToString();
         }
     }
 

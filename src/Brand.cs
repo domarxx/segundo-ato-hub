@@ -20,7 +20,6 @@ namespace YtDlpSimple
         public static readonly Color HeaderBg = Color.FromArgb(170, 8, 8, 11);             // rgba(8,8,11,0.67)
         public static readonly Color Surface = Color.FromArgb(182, 16, 16, 22);            // glass input/card
         public static readonly Color SurfaceSolid = Color.FromArgb(16, 16, 22);            // TextBox inner fill
-        public static readonly Color SurfaceElevated = Color.FromArgb(168, 14, 14, 20);    // glass panel
         public static readonly Color Secondary = Color.FromArgb(175, 24, 24, 32);
         public static readonly Color SecondaryHover = Color.FromArgb(205, 36, 36, 46);
         public static readonly Color Border = Color.FromArgb(38, 255, 255, 255);           // rgba(255,255,255,0.15)
@@ -307,13 +306,6 @@ namespace YtDlpSimple
         {
             t = Clamp01(t);
             return 1f - (float)Math.Pow(1f - t, 4.0);
-        }
-
-        // cubic-bezier(0.32, 0.72, 0, 1) — --ease-drawer
-        public static float EaseDrawer(float t)
-        {
-            t = Clamp01(t);
-            return 1f - (float)Math.Pow(1f - t, 3.2);
         }
 
         public static float Lerp(float a, float b, float t)

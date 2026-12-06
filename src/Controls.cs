@@ -1535,8 +1535,7 @@ namespace YtDlpSimple
         Sliders,
         SameFolder,
         MuteAudio,
-        NormalizeAudio,
-        Rotate
+        NormalizeAudio
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1817,17 +1816,6 @@ namespace YtDlpSimple
                         g.DrawLine(p, cx, cy - 3.2f, cx, cy + 3.2f);
                         g.DrawLine(p, cx + 2.8f, cy - 5.6f, cx + 2.8f, cy + 5.6f);
                         g.DrawLine(p, cx + 5.5f, cy - 2.2f, cx + 5.5f, cy + 2.2f);
-                        break;
-
-                    case IconKind.Rotate:
-                        // Rotate clockwise 90deg icon
-                        g.DrawArc(p, cx - 5.2f, cy - 5.2f, 10.4f, 10.4f, -155, 275);
-                        g.DrawLines(p, new PointF[]
-                        {
-                            new PointF(cx + 2.0f, cy - 5.4f),
-                            new PointF(cx + 5.4f, cy - 4.8f),
-                            new PointF(cx + 4.4f, cy - 1.6f)
-                        });
                         break;
                 }
             }

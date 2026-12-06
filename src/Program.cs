@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.7.1.0")]
-[assembly: AssemblyFileVersion("2.7.1.0")]
+[assembly: AssemblyVersion("2.7.2.0")]
+[assembly: AssemblyFileVersion("2.7.2.0")]
 
 namespace YtDlpSimple
 {
@@ -89,6 +89,7 @@ namespace YtDlpSimple
         private enum ActiveTab { Download, Convert }
 
         private Bitmap _backdropBitmap;
+        private ToolTip _tip;
 
         // Header & Tabs
         private BrandHeader _header;
@@ -237,10 +238,10 @@ namespace YtDlpSimple
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _backdropBitmap != null)
+            if (disposing)
             {
-                _backdropBitmap.Dispose();
-                _backdropBitmap = null;
+                if (_backdropBitmap != null) { _backdropBitmap.Dispose(); _backdropBitmap = null; }
+                if (_tip != null) { _tip.Dispose(); _tip = null; }
             }
             base.Dispose(disposing);
         }
@@ -337,10 +338,10 @@ namespace YtDlpSimple
             _btnAppUpdate.Click += delegate { ShowUpdatePromptIfAvailable(); };
             Controls.Add(_btnAppUpdate);
 
-            ToolTip tip = new ToolTip();
-            tip.InitialDelay = 250;
-            tip.SetToolTip(_btnUpdateYtDlp, "Atualizar motor yt-dlp (yt-dlp -U)");
-            tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
+            _tip = new ToolTip();
+            _tip.InitialDelay = 250;
+            _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar motor yt-dlp (yt-dlp -U)");
+            _tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
             // Main CRM Glass Surface Card (.crm-surface)
             _mainCard = new GlassPanel();
@@ -351,8 +352,8 @@ namespace YtDlpSimple
             Controls.Add(_mainCard);
 
             // Build both tab containers inside _mainCard
-            BuildDownloadTab(cardPad, contentW, gap, tip);
-            BuildConvertTab(cardPad, contentW, gap, tip);
+            BuildDownloadTab(cardPad, contentW, gap, _tip);
+            BuildConvertTab(cardPad, contentW, gap, _tip);
 
             // Shared Footer
             _progressBar = new CleanProgressBar();
@@ -364,7 +365,7 @@ namespace YtDlpSimple
             _btnToggleLog.Size = new Size(S(28), S(28));
             _btnToggleLog.Click += delegate { ToggleLogPanel(); };
             Controls.Add(_btnToggleLog);
-            tip.SetToolTip(_btnToggleLog, "Mostrar / ocultar log de detalhes");
+            _tip.SetToolTip(_btnToggleLog, "Mostrar / ocultar log de detalhes");
 
             _lblStatus = new CrispLabel();
             _lblStatus.Text = "Pronto para baixar ou converter.";
@@ -551,26 +552,13 @@ namespace YtDlpSimple
             _lblAdvancedHint.ForeColor = BrandTheme.MutedForeground;
             _lblAdvancedHint.Cursor = Cursors.Hand;
             _lblAdvancedHint.Size = new Size(S(64), S(22));
-            _lblAdvancedHint.Click += delegate
-            {
-                if (_isBusy) return;
-                _advancedExpanded = !_advancedExpanded;
-                _btnToggleAdvanced.IsActive = _advancedExpanded;
-                _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
-                ReflowLayout();
-            };
+            _lblAdvancedHint.Click += delegate { ToggleAdvancedPanel(); };
             _panelDownload.Controls.Add(_lblAdvancedHint);
 
             _btnToggleAdvanced = new IconButton(IconKind.Sliders, "Opções avançadas");
             _btnToggleAdvanced.IsGhost = true;
             _btnToggleAdvanced.Size = new Size(S(30), S(30));
-            _btnToggleAdvanced.Click += delegate
-            {
-                _advancedExpanded = !_advancedExpanded;
-                _btnToggleAdvanced.IsActive = _advancedExpanded;
-                _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
-                ReflowLayout();
-            };
+            _btnToggleAdvanced.Click += delegate { ToggleAdvancedPanel(); };
             _panelDownload.Controls.Add(_btnToggleAdvanced);
             tip.SetToolTip(_btnToggleAdvanced, "Opções avançadas (corte visual, legendas, cookies, SponsorBlock...)");
             tip.SetToolTip(_lblAdvancedHint, "Abrir ou ocultar opções avançadas");
@@ -889,6 +877,7 @@ namespace YtDlpSimple
             _cmbConvFormat = new CleanSelectBox();
             _cmbConvFormat.Location = new Point(0, y);
             _cmbConvFormat.Size = new Size(fmtW, S(34));
+            _cmbConvFormat.SelectedIndexChanged += delegate { UpdateConvertControlStates(); };
             _panelConvert.Controls.Add(_cmbConvFormat);
 
             _cmbConvRes = new CleanSelectBox();
@@ -1025,9 +1014,9 @@ namespace YtDlpSimple
             _btnOpenConvFolder.Size = new Size(btnOpenW, S(42));
             _btnOpenConvFolder.Click += delegate
             {
-                string dir = _sameFolderAsInput && _convInputFiles.Count > 0
-                    ? Path.GetDirectoryName(_convInputFiles[0])
-                    : (_sameFolderAsInput ? _txtFolder.Text.Trim() : _customConvFolder);
+                string dir = _sameFolderAsInput
+                    ? (_convInputFiles.Count > 0 ? Path.GetDirectoryName(_convInputFiles[0]) : _txtFolder.Text.Trim())
+                    : _txtConvFolder.Text.Trim();
                 OpenExplorerDir(dir);
             };
             _panelConvert.Controls.Add(_btnOpenConvFolder);
@@ -1057,9 +1046,24 @@ namespace YtDlpSimple
             _chipQualCopy.IsActive = (key == "copy");
         }
 
+        private void ToggleAdvancedPanel()
+        {
+            if (_isBusy) return;
+            _advancedExpanded = !_advancedExpanded;
+            _btnToggleAdvanced.IsActive = _advancedExpanded;
+            _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+            ReflowLayout();
+        }
+
         private void UpdateConvFolderState()
         {
             _btnSameFolder.IsActive = _sameFolderAsInput;
+            if (_tip != null)
+            {
+                _tip.SetToolTip(_btnSameFolder, _sameFolderAsInput
+                    ? "Salvar na mesma pasta do arquivo original (ativo — clique para usar pasta personalizada)"
+                    : "Salvar na mesma pasta do arquivo original (desativado — clique para ativar)");
+            }
             if (_sameFolderAsInput)
             {
                 _txtConvFolder.Text = "Mesma pasta do arquivo original";
@@ -1073,6 +1077,28 @@ namespace YtDlpSimple
                 _txtConvFolder.Inner.ReadOnly = false;
                 _txtConvFolder.Inner.ForeColor = BrandTheme.Foreground;
             }
+        }
+
+        private void UpdateConvertControlStates()
+        {
+            if (_isBusy || _cmbConvFormat == null) return;
+            ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
+            bool isAudio = (fmt != null && fmt.IsAudioOnly);
+            bool isGif = (fmt != null && fmt.IsGif);
+            bool isCopy = (fmt != null && fmt.IsCopy);
+
+            bool videoControls = !isAudio;
+            bool qualityControls = !isAudio && !isGif && !isCopy;
+
+            _cmbConvRes.Enabled = videoControls;
+            _btnConvRotate.Enabled = videoControls;
+            _btnConvFps.Enabled = videoControls;
+            _chipQualHigh.Enabled = qualityControls;
+            _chipQualBalanced.Enabled = qualityControls;
+            _chipQualCompact.Enabled = qualityControls;
+            _chipQualCopy.Enabled = qualityControls;
+            _btnConvMute.Enabled = videoControls && !isGif;
+            _btnConvNormalize.Enabled = !isGif;
         }
 
         private void SwitchTab(ActiveTab tab)
@@ -1360,6 +1386,7 @@ namespace YtDlpSimple
             _cmbConvRes.Items.Add(new OptionItem("480", "480p", "", false));
             _cmbConvRes.Items.Add(new OptionItem("vertical", "Vertical 1080x1920 (Reels/Shorts)", "", false));
             _cmbConvRes.SelectedIndex = 0;
+            UpdateConvertControlStates();
         }
 
         private void ResetQualityPresets()
@@ -1668,7 +1695,7 @@ namespace YtDlpSimple
                         ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", script);
                         psi.CreateNoWindow = true;
                         psi.UseShellExecute = false;
-                        Process.Start(psi);
+                        using (Process p = Process.Start(psi)) { }
                         Application.Exit();
                     }
                     catch (Exception ex)
@@ -1899,32 +1926,19 @@ namespace YtDlpSimple
                 int code = -1;
                 try
                 {
-                    ProcessStartInfo psi = CreateToolStartInfo(ToolManager.GetYtDlpPath(), "-U");
-                    using (Process proc = new Process())
-                    {
-                        proc.StartInfo = psi;
-                        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                    code = RunToolProcess(ToolManager.GetYtDlpPath(), "-U",
+                        delegate(string line)
                         {
-                            if (e.Data == null) return;
-                            if (!string.IsNullOrWhiteSpace(e.Data)) lastLine = e.Data.Trim();
-                            RunOnUi(delegate { AppendLog(e.Data); });
-                        };
-                        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        },
+                        delegate(string line)
                         {
-                            if (e.Data == null) return;
-                            if (!string.IsNullOrWhiteSpace(e.Data)) lastLine = e.Data.Trim();
-                            RunOnUi(delegate { AppendLog(e.Data); });
-                        };
-                        lock (_procLock) { _activeProcess = proc; }
-                        proc.Start();
-                        proc.BeginOutputReadLine();
-                        proc.BeginErrorReadLine();
-                        proc.WaitForExit();
-                        code = proc.ExitCode;
-                    }
+                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        });
                 }
                 catch (Exception ex) { lastLine = ex.Message; }
-                finally { lock (_procLock) { _activeProcess = null; } }
 
                 RunOnUi(delegate
                 {
@@ -1943,7 +1957,7 @@ namespace YtDlpSimple
                     else
                     {
                         _header.SetBadge("AVISO", BrandTheme.Accent);
-                        SetStatus(string.IsNullOrEmpty(lastLine) ? "Veja 'Ver detalhes' para o status da atualização." : lastLine, true);
+                        SetStatus(string.IsNullOrEmpty(lastLine) ? "Clique em >_ para ver o log da atualização." : lastLine, true);
                     }
                 });
             });
@@ -1981,26 +1995,15 @@ namespace YtDlpSimple
                 int exitCode = -1;
                 try
                 {
-                    ProcessStartInfo psi = CreateToolStartInfo(ToolManager.GetYtDlpPath(), args);
-                    using (Process proc = new Process())
-                    {
-                        proc.StartInfo = psi;
-                        StringBuilder outSb = new StringBuilder();
-                        StringBuilder errSb = new StringBuilder();
-                        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) outSb.AppendLine(e.Data); };
-                        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) errSb.AppendLine(e.Data); };
-                        lock (_procLock) { _activeProcess = proc; }
-                        proc.Start();
-                        proc.BeginOutputReadLine();
-                        proc.BeginErrorReadLine();
-                        proc.WaitForExit();
-                        exitCode = proc.ExitCode;
-                        stdout = outSb.ToString();
-                        stderr = errSb.ToString();
-                    }
+                    StringBuilder outSb = new StringBuilder();
+                    StringBuilder errSb = new StringBuilder();
+                    exitCode = RunToolProcess(ToolManager.GetYtDlpPath(), args,
+                        delegate(string line) { outSb.AppendLine(line); },
+                        delegate(string line) { errSb.AppendLine(line); });
+                    stdout = outSb.ToString();
+                    stderr = errSb.ToString();
                 }
                 catch (Exception ex) { stderr = ex.Message; }
-                finally { lock (_procLock) { _activeProcess = null; } }
 
                 RunOnUi(delegate
                 {
@@ -2013,7 +2016,7 @@ namespace YtDlpSimple
                     {
                         if (!string.IsNullOrWhiteSpace(stderr)) AppendLog(stderr.Trim());
                         _header.SetBadge("ERRO", BrandTheme.Accent);
-                        SetStatus("Não foi possível listar formatos. Abra 'Ver detalhes'.", true);
+                        SetStatus("Não foi possível listar formatos. Clique em >_ para ver o log.", true);
                         return;
                     }
 
@@ -2160,34 +2163,19 @@ namespace YtDlpSimple
                     int exitCode = -1;
                     try
                     {
-                        ProcessStartInfo psi = CreateToolStartInfo(ToolManager.GetYtDlpPath(), args);
-                        using (Process proc = new Process())
-                        {
-                            proc.StartInfo = psi;
-                            proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                        exitCode = RunToolProcess(ToolManager.GetYtDlpPath(), args,
+                            delegate(string line) { HandleDownloadLine(line, prefix); },
+                            delegate(string line)
                             {
-                                if (e.Data != null) HandleDownloadLine(e.Data, prefix);
-                            };
-                            proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
-                            {
-                                if (e.Data == null) return;
-                                if (e.Data.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) >= 0) lastErrorLine = e.Data;
-                                HandleDownloadLine(e.Data, prefix);
-                            };
-                            lock (_procLock) { _activeProcess = proc; }
-                            proc.Start();
-                            proc.BeginOutputReadLine();
-                            proc.BeginErrorReadLine();
-                            proc.WaitForExit();
-                            exitCode = proc.ExitCode;
-                        }
+                                if (line.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) >= 0) lastErrorLine = line;
+                                HandleDownloadLine(line, prefix);
+                            });
                     }
                     catch (Exception ex)
                     {
                         lastErrorLine = ex.Message;
                         RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
                     }
-                    finally { lock (_procLock) { _activeProcess = null; } }
 
                     if (exitCode == 0) succeeded++;
                     else if (!_cancelRequested) failed++;
@@ -2219,8 +2207,8 @@ namespace YtDlpSimple
                         _progressBar.FillColor = BrandTheme.Accent;
                         _header.SetBadge("ERRO", BrandTheme.Accent);
                         string msg = urls.Count > 1
-                            ? string.Format("Concluído com erros: {0} OK, {1} falhas. Abra 'Ver detalhes'.", succeeded, failed)
-                            : (string.IsNullOrEmpty(lastErrorLine) ? "Erro no download. Abra 'Ver detalhes'." : lastErrorLine);
+                            ? string.Format("Concluído com erros: {0} OK, {1} falhas. Clique em >_ para ver o log.", succeeded, failed)
+                            : (string.IsNullOrEmpty(lastErrorLine) ? "Erro no download. Clique em >_ para ver o log." : lastErrorLine);
                         SetStatus(msg, true);
                     }
                 });
@@ -2353,21 +2341,17 @@ namespace YtDlpSimple
                     string speedStr = "";
                     try
                     {
-                        ProcessStartInfo psi = CreateToolStartInfo(ffmpegExe, args);
-                        using (Process proc = new Process())
-                        {
-                            proc.StartInfo = psi;
-                            proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                        exitCode = RunToolProcess(ffmpegExe, args,
+                            delegate(string line)
                             {
-                                if (e.Data == null) return;
-                                if (e.Data.StartsWith("speed="))
+                                if (line.StartsWith("speed="))
                                 {
-                                    speedStr = e.Data.Substring(6).Trim();
+                                    speedStr = line.Substring(6).Trim();
                                 }
-                                else if (e.Data.StartsWith("out_time_us=") && totalDur > 0)
+                                else if (line.StartsWith("out_time_us=") && totalDur > 0)
                                 {
                                     long us;
-                                    if (long.TryParse(e.Data.Substring(12).Trim(), out us) && us >= 0)
+                                    if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
                                     {
                                         double pct = Math.Min(99.5, (us / 1000000.0) / totalDur * 100.0);
                                         string spd = string.IsNullOrEmpty(speedStr) || speedStr == "N/A" ? "" : (" · " + speedStr);
@@ -2380,35 +2364,36 @@ namespace YtDlpSimple
                                         });
                                     }
                                 }
-                            };
-                            proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                            },
+                            delegate(string line)
                             {
-                                if (e.Data == null) return;
-                                if (!string.IsNullOrWhiteSpace(e.Data)) lastError = e.Data.Trim();
-                                RunOnUi(delegate { AppendLog(e.Data); });
-                            };
-
-                            lock (_procLock) { _activeProcess = proc; }
-                            proc.Start();
-                            proc.BeginOutputReadLine();
-                            proc.BeginErrorReadLine();
-                            proc.WaitForExit();
-                            exitCode = proc.ExitCode;
-                        }
+                                if (!string.IsNullOrWhiteSpace(line)) lastError = line.Trim();
+                                RunOnUi(delegate { AppendLog(line); });
+                            });
                     }
                     catch (Exception ex)
                     {
                         lastError = ex.Message;
                         RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
                     }
-                    finally { lock (_procLock) { _activeProcess = null; } }
 
-                    if (exitCode == 0)
+                    if (exitCode == 0 && !_cancelRequested)
                     {
                         succeeded++;
                         RunOnUi(delegate { AppendLog("Salvo: " + outFile); });
                     }
-                    else if (!_cancelRequested)
+                    else if (_cancelRequested)
+                    {
+                        try
+                        {
+                            if (!string.Equals(Path.GetFullPath(outFile), Path.GetFullPath(inFile), StringComparison.OrdinalIgnoreCase) && File.Exists(outFile))
+                            {
+                                File.Delete(outFile);
+                            }
+                        }
+                        catch { }
+                    }
+                    else
                     {
                         failed++;
                     }
@@ -2441,7 +2426,7 @@ namespace YtDlpSimple
                     {
                         _progressBar.FillColor = BrandTheme.Accent;
                         _header.SetBadge("ERRO", BrandTheme.Accent);
-                        SetStatus(string.IsNullOrEmpty(lastError) ? "Erro na conversão. Abra 'Ver detalhes'." : lastError, true);
+                        SetStatus(string.IsNullOrEmpty(lastError) ? "Erro na conversão. Clique em >_ para ver o log." : lastError, true);
                     }
                 });
             });
@@ -2466,6 +2451,36 @@ namespace YtDlpSimple
             return psi;
         }
 
+        private int RunToolProcess(string exePath, string arguments, Action<string> onOutput, Action<string> onError)
+        {
+            ProcessStartInfo psi = CreateToolStartInfo(exePath, arguments);
+            try
+            {
+                using (Process proc = new Process())
+                {
+                    proc.StartInfo = psi;
+                    proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null && onOutput != null) onOutput(e.Data);
+                    };
+                    proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null && onError != null) onError(e.Data);
+                    };
+                    lock (_procLock) { _activeProcess = proc; }
+                    proc.Start();
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                    proc.WaitForExit();
+                    return proc.ExitCode;
+                }
+            }
+            finally
+            {
+                lock (_procLock) { _activeProcess = null; }
+            }
+        }
+
         private void CancelActiveProcess()
         {
             _cancelRequested = true;
@@ -2488,7 +2503,7 @@ namespace YtDlpSimple
                     ProcessStartInfo psi = new ProcessStartInfo("taskkill", "/PID " + pid + " /T /F");
                     psi.CreateNoWindow = true;
                     psi.UseShellExecute = false;
-                    Process.Start(psi);
+                    using (Process tk = Process.Start(psi)) { }
                 }
                 catch { }
             }
@@ -2552,6 +2567,8 @@ namespace YtDlpSimple
                 _btnConvert.Text = _convInputFiles.Count > 1 ? string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count) : "CONVERTER ARQUIVO";
                 _btnConvert.ButtonStyle = PillButtonStyle.Accent;
             }
+
+            if (!busy) UpdateConvertControlStates();
         }
 
         private void SetStatus(string text, bool isError)
