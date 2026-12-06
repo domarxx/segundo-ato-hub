@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace YtDlpSimple
 {
@@ -38,20 +38,34 @@ namespace YtDlpSimple
             BrandAssets.Init();
 
             bool testSetupDialog = false;
+            bool testUpdateDialog = false;
             if (args != null)
             {
                 foreach (string a in args)
                 {
-                    if (string.Equals(a, "--test-setup", StringComparison.OrdinalIgnoreCase))
-                    {
-                        testSetupDialog = true;
-                    }
+                    if (string.Equals(a, "--test-setup", StringComparison.OrdinalIgnoreCase)) testSetupDialog = true;
+                    if (string.Equals(a, "--test-update", StringComparison.OrdinalIgnoreCase)) testUpdateDialog = true;
                 }
             }
 
             if (testSetupDialog)
             {
                 using (DependencyPromptForm dlg = new DependencyPromptForm(true, true, ToolManager.LocalBinDir))
+                {
+                    dlg.ShowDialog();
+                }
+                return;
+            }
+
+            if (testUpdateDialog)
+            {
+                AppUpdateInfo mock = new AppUpdateInfo();
+                mock.TagName = "v2.4.0";
+                mock.LatestVersion = new Version(2, 4, 0);
+                mock.PageUrl = AppInfo.RepoUrl + "/releases";
+                mock.DirectExeUrl = "";
+                mock.ReleaseNotes = "Melhorias de desempenho e novos presets de conversão.";
+                using (UpdateAvailableForm dlg = new UpdateAvailableForm(mock))
                 {
                     dlg.ShowDialog();
                 }
@@ -85,6 +99,7 @@ namespace YtDlpSimple
         // Header & Tabs
         private BrandHeader _header;
         private ElasticSegmentedControl _segmentedTabs;
+        private PillButton _btnAppUpdate;
         private PillButton _btnUpdateYtDlp;
 
         // Download tab controls
@@ -156,6 +171,7 @@ namespace YtDlpSimple
         private bool _cancelRequested = false;
         private string _loadedStreamsUrl = "";
         private readonly List<string> _convInputFiles = new List<string>();
+        private AppUpdateInfo _availableUpdate = null;
 
         private Process _activeProcess;
         private WebClient _activeWebClient;
@@ -177,7 +193,11 @@ namespace YtDlpSimple
             AllowDrop = true;
             DragEnter += OnFormDragEnter;
             DragDrop += OnFormDragDrop;
-            Shown += delegate { CheckToolsOnStartup(); };
+            Shown += delegate
+            {
+                CheckToolsOnStartup();
+                CheckAppUpdateAsync();
+            };
         }
 
         public Bitmap GetBackdropBitmap()
@@ -279,8 +299,18 @@ namespace YtDlpSimple
             _btnUpdateYtDlp.Click += delegate { RunYtDlpUpdate(); };
             Controls.Add(_btnUpdateYtDlp);
 
+            _btnAppUpdate = new PillButton();
+            _btnAppUpdate.Text = "Nova versão";
+            _btnAppUpdate.ButtonStyle = PillButtonStyle.Accent;
+            _btnAppUpdate.Size = new Size(S(112), S(28));
+            _btnAppUpdate.Location = new Point(_btnUpdateYtDlp.Left - _btnAppUpdate.Width - S(6), navY + S(3));
+            _btnAppUpdate.Visible = false;
+            _btnAppUpdate.Click += delegate { ShowUpdatePromptIfAvailable(); };
+            Controls.Add(_btnAppUpdate);
+
             ToolTip tip = new ToolTip();
             tip.SetToolTip(_btnUpdateYtDlp, "Atualiza o motor yt-dlp para a versão mais recente (yt-dlp -U)");
+            tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
             // Build both tab containers
             BuildDownloadTab(margin, contentW, gap, tip);
@@ -1247,6 +1277,147 @@ namespace YtDlpSimple
             catch { }
         }
 
+        private void CheckAppUpdateAsync()
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                AppUpdateInfo update = AppUpdateChecker.CheckLatestUpdate();
+                if (update == null) return;
+
+                RunOnUi(delegate
+                {
+                    _availableUpdate = update;
+                    _btnAppUpdate.Text = "Nova " + update.TagName;
+                    _btnAppUpdate.Visible = true;
+
+                    if (!_isBusy)
+                    {
+                        SetStatus("Nova versão " + update.TagName + " disponível no GitHub!", false);
+                        ShowUpdatePromptIfAvailable();
+                    }
+                });
+            });
+        }
+
+        private void ShowUpdatePromptIfAvailable()
+        {
+            if (_isBusy || _availableUpdate == null) return;
+
+            using (UpdateAvailableForm dlg = new UpdateAvailableForm(_availableUpdate))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    StartAppSelfUpdate(_availableUpdate);
+                }
+            }
+        }
+
+        private void StartAppSelfUpdate(AppUpdateInfo info)
+        {
+            if (_isBusy || info == null) return;
+            if (string.IsNullOrEmpty(info.DirectExeUrl))
+            {
+                try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
+                return;
+            }
+
+            string currentExe = Application.ExecutablePath;
+            string newExe = currentExe + ".new";
+
+            _isBusy = true;
+            _isRunningAction = true;
+            _cancelRequested = false;
+            _txtLog.Clear();
+            SetControlsBusy(true, true);
+            _header.Spinning = true;
+            _header.SetBadge("ATUALIZANDO", BrandTheme.Accent);
+            _progressBar.FillColor = BrandTheme.Accent;
+            _progressBar.Value = 0;
+            _progressBar.Indeterminate = true;
+            SetStatus("Baixando " + info.TagName + " do GitHub...", false);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string errorMsg = null;
+                try
+                {
+                    RunOnUi(delegate { AppendLog("> Baixando atualização de " + info.DirectExeUrl); });
+                    DownloadFileWithProgress(info.DirectExeUrl, newExe, "Baixando " + info.TagName);
+
+                    if (!_cancelRequested)
+                    {
+                        FileInfo fi = new FileInfo(newExe);
+                        if (!fi.Exists || fi.Length < 40000)
+                        {
+                            throw new Exception("Arquivo baixado inválido ou incompleto.");
+                        }
+                        byte[] hdr = new byte[2];
+                        using (FileStream fs = File.OpenRead(newExe))
+                        {
+                            fs.Read(hdr, 0, 2);
+                        }
+                        if (hdr[0] != (byte)'M' || hdr[1] != (byte)'Z')
+                        {
+                            throw new Exception("O download não retornou um executável Windows válido.");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errorMsg = ex.Message;
+                    try { if (File.Exists(newExe)) File.Delete(newExe); } catch { }
+                }
+
+                RunOnUi(delegate
+                {
+                    _isBusy = false;
+                    _isRunningAction = false;
+                    _header.Spinning = false;
+                    _progressBar.Indeterminate = false;
+                    SetControlsBusy(false, false);
+
+                    if (_cancelRequested)
+                    {
+                        try { if (File.Exists(newExe)) File.Delete(newExe); } catch { }
+                        _progressBar.Value = 0;
+                        _header.SetBadge("PRONTO", BrandTheme.MutedForeground);
+                        SetStatus("Atualização cancelada.", false);
+                        return;
+                    }
+
+                    if (!string.IsNullOrEmpty(errorMsg))
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        AppendLog("ERRO na atualização: " + errorMsg);
+                        SetStatus("Falha ao baixar atualização automaticamente. Abrindo GitHub...", true);
+                        try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
+                        return;
+                    }
+
+                    // Apply replacement and relaunch cleanly via cmd
+                    try
+                    {
+                        SaveConfig();
+                        string script = string.Format(
+                            "/C ping 127.0.0.1 -n 2 > nul & move /Y \"{0}\" \"{1}\" > nul & start \"\" \"{1}\"",
+                            newExe, currentExe);
+                        ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", script);
+                        psi.CreateNoWindow = true;
+                        psi.UseShellExecute = false;
+                        Process.Start(psi);
+                        Application.Exit();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendLog("ERRO ao aplicar atualização: " + ex.Message);
+                        SetStatus("Não foi possível substituir o arquivo nesta pasta. Abrindo GitHub...", true);
+                        try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
+                    }
+                });
+            });
+        }
+
         private void CheckToolsOnStartup()
         {
             ThreadPool.QueueUserWorkItem(delegate
@@ -2053,6 +2224,7 @@ namespace YtDlpSimple
         private void SetControlsBusy(bool busy, bool canCancel)
         {
             _segmentedTabs.Enabled = !busy;
+            _btnAppUpdate.Enabled = !busy;
             _btnUpdateYtDlp.Enabled = !busy;
 
             // Download tab

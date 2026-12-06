@@ -6,8 +6,10 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace YtDlpSimple
@@ -15,7 +17,182 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.2.0";
+        public const string Version = "2.3.0";
+        public const string RepoOwner = "domarxx";
+        public const string RepoName = "segundo-ato-ytdlp-simple";
+        public const string RepoUrl = "https://github.com/domarxx/segundo-ato-ytdlp-simple";
+    }
+
+    class AppUpdateInfo
+    {
+        public string TagName;
+        public Version LatestVersion;
+        public string PageUrl;
+        public string DirectExeUrl;
+        public string ReleaseNotes;
+    }
+
+    static class AppUpdateChecker
+    {
+        public static AppUpdateInfo CheckLatestUpdate()
+        {
+            Version current = ParseSemVer(AppInfo.Version);
+            if (current == null) return null;
+
+            // 1. Try GitHub Releases API first
+            AppUpdateInfo relInfo = TryFromLatestRelease();
+            if (relInfo != null && relInfo.LatestVersion != null)
+            {
+                return relInfo.LatestVersion > current ? relInfo : null;
+            }
+
+            // 2. Fallback to GitHub Tags (works even when only git tags are pushed)
+            AppUpdateInfo tagInfo = TryFromTags();
+            if (tagInfo != null && tagInfo.LatestVersion != null)
+            {
+                return tagInfo.LatestVersion > current ? tagInfo : null;
+            }
+
+            return null;
+        }
+
+        private static AppUpdateInfo TryFromLatestRelease()
+        {
+            string url = string.Format("https://api.github.com/repos/{0}/{1}/releases/latest", AppInfo.RepoOwner, AppInfo.RepoName);
+            string json = FetchJson(url);
+            if (string.IsNullOrWhiteSpace(json)) return null;
+
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                if (root == null) return null;
+
+                string tag = GetStr(root, "tag_name");
+                Version ver = ParseSemVer(tag);
+                if (ver == null) return null;
+
+                string htmlUrl = GetStr(root, "html_url");
+                string body = GetStr(root, "body");
+                string directExe = "";
+
+                object[] assets = root.ContainsKey("assets") ? root["assets"] as object[] : null;
+                if (assets != null)
+                {
+                    foreach (object a in assets)
+                    {
+                        Dictionary<string, object> ad = a as Dictionary<string, object>;
+                        if (ad == null) continue;
+                        string name = GetStr(ad, "name");
+                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            directExe = GetStr(ad, "browser_download_url");
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrEmpty(directExe))
+                {
+                    directExe = BuildRawExeUrlForTag(tag);
+                }
+
+                AppUpdateInfo info = new AppUpdateInfo();
+                info.TagName = tag;
+                info.LatestVersion = ver;
+                info.PageUrl = string.IsNullOrEmpty(htmlUrl) ? AppInfo.RepoUrl : htmlUrl;
+                info.DirectExeUrl = directExe;
+                info.ReleaseNotes = body;
+                return info;
+            }
+            catch { return null; }
+        }
+
+        private static AppUpdateInfo TryFromTags()
+        {
+            string url = string.Format("https://api.github.com/repos/{0}/{1}/tags?per_page=15", AppInfo.RepoOwner, AppInfo.RepoName);
+            string json = FetchJson(url);
+            if (string.IsNullOrWhiteSpace(json)) return null;
+
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                object[] items = ser.DeserializeObject(json) as object[];
+                if (items == null) return null;
+
+                Version bestVer = null;
+                string bestTag = null;
+
+                foreach (object it in items)
+                {
+                    Dictionary<string, object> d = it as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string name = GetStr(d, "name");
+                    Version v = ParseSemVer(name);
+                    if (v != null && (bestVer == null || v > bestVer))
+                    {
+                        bestVer = v;
+                        bestTag = name;
+                    }
+                }
+
+                if (bestVer == null || string.IsNullOrEmpty(bestTag)) return null;
+
+                AppUpdateInfo info = new AppUpdateInfo();
+                info.TagName = bestTag;
+                info.LatestVersion = bestVer;
+                info.PageUrl = AppInfo.RepoUrl + "/releases/tag/" + Uri.EscapeDataString(bestTag);
+                info.DirectExeUrl = BuildRawExeUrlForTag(bestTag);
+                info.ReleaseNotes = "";
+                return info;
+            }
+            catch { return null; }
+        }
+
+        private static string BuildRawExeUrlForTag(string tag)
+        {
+            return string.Format("https://github.com/{0}/{1}/raw/refs/tags/{2}/dist/Segundo%20Ato%20YTDLP%20Simple.exe",
+                AppInfo.RepoOwner, AppInfo.RepoName, Uri.EscapeDataString(tag));
+        }
+
+        private static string FetchJson(string url)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = 6000;
+                req.ReadWriteTimeout = 6000;
+                req.UserAgent = "SegundoAto-YTDLPSimple/" + AppInfo.Version;
+                req.Accept = "application/vnd.github+json";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    return sr.ReadToEnd();
+                }
+            }
+            catch { return null; }
+        }
+
+        public static Version ParseSemVer(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string s = raw.Trim();
+            if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
+            int dash = s.IndexOf('-');
+            if (dash > 0) s = s.Substring(0, dash);
+            int plus = s.IndexOf('+');
+            if (plus > 0) s = s.Substring(0, plus);
+            Version v;
+            if (Version.TryParse(s, out v)) return v;
+            return null;
+        }
+
+        private static string GetStr(Dictionary<string, object> d, string key)
+        {
+            if (!d.ContainsKey(key) || d[key] == null) return "";
+            return Convert.ToString(d[key], CultureInfo.InvariantCulture);
+        }
     }
 
     interface ISeparatorItem
@@ -861,6 +1038,207 @@ namespace YtDlpSimple
                 int useDark = 1;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
                 int captionColor = 0x000A0A0A;
+                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+            }
+            catch { }
+        }
+    }
+
+    class UpdateAvailableForm : Form, IBackdropHost
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_CAPTION_COLOR = 35;
+        private Bitmap _backdrop;
+
+        public bool UserChoseOpenGithubOnly { get; private set; }
+
+        public Bitmap GetBackdropBitmap()
+        {
+            if (_backdrop == null || _backdrop.Width != ClientSize.Width || _backdrop.Height != ClientSize.Height)
+            {
+                if (_backdrop != null) _backdrop.Dispose();
+                _backdrop = CrmBackdropRenderer.Render(Math.Max(16, ClientSize.Width), Math.Max(16, ClientSize.Height), true);
+            }
+            return _backdrop;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Bitmap bg = GetBackdropBitmap();
+            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
+            else base.OnPaintBackground(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _backdrop != null) { _backdrop.Dispose(); _backdrop = null; }
+            base.Dispose(disposing);
+        }
+
+        public UpdateAvailableForm(AppUpdateInfo info)
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            SuspendLayout();
+            Text = AppInfo.Name + " · Nova versão disponível";
+            Icon = BrandAssets.CreateWindowIcon();
+            BackColor = BrandTheme.Background;
+            ForeColor = BrandTheme.Foreground;
+            Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
+            };
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
+            int margin = 24;
+            int contentW = 456;
+            int fullW = contentW + (margin * 2);
+
+            GlassPanel topBar = new GlassPanel();
+            topBar.Location = new Point(0, 0);
+            topBar.Size = new Size(fullW, 56);
+            topBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
+                {
+                    g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);
+                }
+                float cy = topBar.Height / 2f;
+                BrandAssets.DrawSegundoAtoMark(g, margin + 11f, cy, 22f, 0f, BrandTheme.Accent);
+                using (Font f = BrandAssets.CreateDisplayFont(11f))
+                using (SolidBrush br = new SolidBrush(BrandTheme.Foreground))
+                {
+                    SizeF sz = g.MeasureString("NOVA VERSÃO DISPONÍVEL", f);
+                    g.DrawString("NOVA VERSÃO DISPONÍVEL", f, br, margin + 30f, cy - sz.Height / 2f + 1f);
+                }
+                using (Pen div = new Pen(BrandTheme.BorderSubtle, 1f))
+                {
+                    g.DrawLine(div, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
+                }
+            };
+            Controls.Add(topBar);
+
+            int y = 72;
+
+            Label lblIntro = new Label();
+            lblIntro.Text = "Há uma versão mais recente do " + AppInfo.Name + " disponível no GitHub oficial.";
+            lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            lblIntro.ForeColor = BrandTheme.Foreground;
+            lblIntro.BackColor = Color.Transparent;
+            lblIntro.Location = new Point(margin, y);
+            lblIntro.Size = new Size(contentW, 40);
+            Controls.Add(lblIntro);
+
+            y += 46;
+
+            GlassPanel card = new GlassPanel();
+            card.DrawGlassCard = true;
+            card.CornerRadius = 10f;
+            card.Location = new Point(margin, y);
+
+            Label lblVers = new Label();
+            lblVers.Text = string.Format("Versão instalada:  v{0}\nNova versão:         {1}", AppInfo.Version, info.TagName);
+            lblVers.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            lblVers.ForeColor = BrandTheme.Foreground;
+            lblVers.BackColor = Color.Transparent;
+            lblVers.Location = new Point(16, 14);
+            lblVers.Size = new Size(contentW - 32, 42);
+            card.Controls.Add(lblVers);
+
+            int cardH = 68;
+            if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
+            {
+                string notes = info.ReleaseNotes.Trim();
+                if (notes.Length > 220) notes = notes.Substring(0, 220) + "...";
+                Label lblNotes = new Label();
+                lblNotes.Text = notes;
+                lblNotes.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
+                lblNotes.ForeColor = BrandTheme.MutedForeground;
+                lblNotes.BackColor = Color.Transparent;
+                lblNotes.Location = new Point(16, 62);
+                lblNotes.Size = new Size(contentW - 32, 54);
+                card.Controls.Add(lblNotes);
+                cardH = 124;
+            }
+
+            card.Size = new Size(contentW, cardH);
+            Controls.Add(card);
+
+            y += cardH + 14;
+
+            LinkLabel lnkRepo = new LinkLabel();
+            lnkRepo.Text = "Ver no GitHub  →  github.com/" + AppInfo.RepoOwner + "/" + AppInfo.RepoName;
+            lnkRepo.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
+            lnkRepo.LinkColor = BrandTheme.Accent;
+            lnkRepo.ActiveLinkColor = BrandTheme.Foreground;
+            lnkRepo.VisitedLinkColor = BrandTheme.Accent;
+            lnkRepo.BackColor = Color.Transparent;
+            lnkRepo.AutoSize = true;
+            lnkRepo.Location = new Point(margin, y);
+            lnkRepo.LinkClicked += delegate
+            {
+                try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
+            };
+            Controls.Add(lnkRepo);
+
+            y += 32;
+
+            int gap = 10;
+            int laterW = 124;
+            int updateW = contentW - laterW - gap;
+
+            PillButton btnUpdate = new PillButton();
+            btnUpdate.Text = "ATUALIZAR AGORA";
+            btnUpdate.ButtonStyle = PillButtonStyle.Accent;
+            btnUpdate.UseDisplayFont = true;
+            btnUpdate.Location = new Point(margin, y);
+            btnUpdate.Size = new Size(updateW, 42);
+            btnUpdate.Click += delegate
+            {
+                UserChoseOpenGithubOnly = false;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            Controls.Add(btnUpdate);
+
+            PillButton btnLater = new PillButton();
+            btnLater.Text = "Depois";
+            btnLater.ButtonStyle = PillButtonStyle.Secondary;
+            btnLater.Location = new Point(margin + updateW + gap, y);
+            btnLater.Size = new Size(laterW, 42);
+            btnLater.Click += delegate
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+            };
+            Controls.Add(btnLater);
+
+            ClientSize = new Size(fullW, y + 42 + 22);
+            ResumeLayout(true);
+            PerformAutoScale();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int useDark = 1;
+                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
+                int captionColor = 0x000B0808;
                 DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
             }
             catch { }

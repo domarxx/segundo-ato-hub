@@ -28,8 +28,9 @@ Interface gráfica minimalista, nativa para Windows e com identidade visual **Se
 - **Ajustes rápidos:** qualidade/compressão (CRF 18 / 23 / 28 / Copy), resolução (4K, 1080p, 720p, 480p, **Vertical 1080x1920 Reels/Shorts**), FPS (60/30/24), rotação (90°/180°), corte de trecho (início/fim) e áudio (manter, normalizar `loudnorm` ou mudo).
 - **Progresso real** via `ffprobe` + `-progress pipe:1`, sem nunca sobrescrever o arquivo original.
 
-### Auto-setup transparente
-Em PCs sem `yt-dlp` ou `FFmpeg`, o app exibe um aviso claro explicando que o motor por trás da interface é o `yt-dlp`/`FFmpeg`, mostra os links oficiais no GitHub para conferência e só baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` após confirmação do usuário.
+### Auto-setup transparente & Auto-update
+- **Dependências automáticas:** em PCs sem `yt-dlp` ou `FFmpeg`, o app exibe um aviso claro com links oficiais no GitHub e só baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` após confirmação.
+- **Aviso de nova versão:** ao abrir, verifica silenciosamente se há uma versão SemVer mais nova neste repositório (Releases ou Tags) e permite atualizar o `.exe` com 1 clique.
 
 ## Como usar
 Baixe e execute [`dist/Segundo Ato YTDLP Simple.exe`](dist/Segundo%20Ato%20YTDLP%20Simple.exe) no Windows 10/11.
@@ -42,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
 ```
 
 ## Versionamento
-Segue **Semantic Versioning (SemVer)** — versão atual: **`2.0.0`** (ver `VERSION`).
+Segue **Semantic Versioning (SemVer)** — versão atual: **`2.3.0`** (ver `VERSION`).
 
 ## Créditos
 - Motor de download: [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp)
