@@ -8,6 +8,14 @@ Interface gráfica minimalista, nativa para Windows e com identidade visual **Se
 
 ## Recursos
 
+### Sites suportados
+Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — além de um extrator genérico para a maioria das páginas com vídeo ou áudio embutido (HTML5, HLS/M3U8, DASH). Entre os principais:
+- **Vídeo e redes sociais:** YouTube (vídeos, Shorts e playlists), Instagram (Reels/Stories), TikTok, X (Twitter), Facebook, Vimeo, Twitch, Reddit, LinkedIn, Pinterest, Dailymotion e Rumble.
+- **Áudio:** SoundCloud, Bandcamp, Mixcloud e podcasts públicos.
+- **Lista completa:** [supportedsites.md no repositório oficial do yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
+
+> **Nota:** Conteúdos protegidos por DRM (como Netflix, Prime Video, Disney+ e similares) não são suportados. Para vídeos privados ou com restrição de idade, use a opção **Cookies do navegador** em *Avançado*.
+
 ### Aba BAIXAR (`yt-dlp`)
 - **Fluxo direto:** cole o link, escolha a pasta, selecione o formato e clique em **BAIXAR**.
 - **Todos os formatos do `yt-dlp`:**
