@@ -60,34 +60,34 @@ namespace YtDlpSimple
                 // 1. Base #050507
                 g.Clear(BrandTheme.Background);
 
-                float bloomAlpha = strongerBloom ? 0.62f : 0.44f;
+                float bloomAlpha = strongerBloom ? 0.50f : 0.25f;
 
-                // 2. Bloom layers (restrained, silky crimson + dark petrol matching /crm screenshot)
+                // 2. Bloom layers (ultra-discreet, calm crimson + petrol whisper matching /crm dashboard)
                 DrawRadialBlob(g, w * 0.48f, h * 0.56f, w * 0.56f, h * 0.56f,
-                    Color.FromArgb((int)(145 * bloomAlpha), 175, 14, 40),
-                    Color.FromArgb((int)(62 * bloomAlpha), 110, 10, 28));
+                    Color.FromArgb((int)(140 * bloomAlpha), 170, 14, 38),
+                    Color.FromArgb((int)(58 * bloomAlpha), 105, 10, 26));
 
                 DrawRadialBlob(g, w * 0.56f, h * 0.44f, w * 0.44f, h * 0.48f,
-                    Color.FromArgb((int)(130 * bloomAlpha), 235, 42, 72),
-                    Color.FromArgb((int)(72 * bloomAlpha), 185, 22, 48));
+                    Color.FromArgb((int)(122 * bloomAlpha), 225, 38, 68),
+                    Color.FromArgb((int)(64 * bloomAlpha), 175, 20, 44));
 
                 DrawRadialBlob(g, w * 0.74f, h * 0.48f, w * 0.40f, h * 0.46f,
-                    Color.FromArgb((int)(110 * bloomAlpha), 14, 34, 54),
-                    Color.FromArgb((int)(42 * bloomAlpha), 10, 20, 34));
+                    Color.FromArgb((int)(100 * bloomAlpha), 14, 34, 54),
+                    Color.FromArgb((int)(38 * bloomAlpha), 10, 20, 34));
 
                 DrawRadialBlob(g, w * 0.28f, h * 0.66f, w * 0.34f, h * 0.38f,
-                    Color.FromArgb((int)(70 * bloomAlpha), 145, 16, 38),
-                    Color.FromArgb((int)(22 * bloomAlpha), 95, 10, 24));
+                    Color.FromArgb((int)(64 * bloomAlpha), 140, 16, 36),
+                    Color.FromArgb((int)(20 * bloomAlpha), 90, 10, 22));
 
-                // 3. Wide, silky fluted glass ribs (-34 deg, matching 104px * scale(1.65) in /crm)
-                DrawFlutes(g, w, h, strongerBloom ? 0.88f : 0.82f);
+                // 3. Wide, silky fluted glass ribs (-34 deg)
+                DrawFlutes(g, w, h, strongerBloom ? 0.85f : 0.76f);
 
-                // 4. Deep radial veil so edges stay near #050507 and center glows softly
+                // 4. Deep radial veil for a calm, near-#050507 dashboard surface
                 DrawRadialVeil(g, w, h, strongerBloom);
             }
 
-            // 5. Ultra-subtle monochrome film grain (matching opacity 0.038)
-            ApplyFilmGrain(bmp, 2);
+            // 5. Imperceptibly fine monochrome grain
+            ApplyFilmGrain(bmp, 1);
 
             return bmp;
         }
@@ -153,9 +153,9 @@ namespace YtDlpSimple
             float ry = h * 0.76f;
             RectangleF rect = new RectangleF(cx - rx, cy - ry, rx * 2f, ry * 2f);
 
-            int centerA = strongerBloom ? 48 : 88;
-            int midA = strongerBloom ? 148 : 178;
-            int edgeA = strongerBloom ? 232 : 244;
+            int centerA = strongerBloom ? 72 : 126;
+            int midA = strongerBloom ? 168 : 206;
+            int edgeA = strongerBloom ? 238 : 249;
 
             using (GraphicsPath path = new GraphicsPath())
             {
@@ -231,6 +231,51 @@ namespace YtDlpSimple
             }
 
             g.DrawImageUnscaled(bg, -offset.X, -offset.Y);
+        }
+    }
+
+    // Exact easing curves from Site Segundo Ato (index.css + CrmElasticSegmented.tsx)
+    static class MotionEase
+    {
+        // cubic-bezier(0.22, 1, 0.36, 1) — stretch stage
+        public static float OutQuintSoft(float t)
+        {
+            t = Clamp01(t);
+            return 1f - (float)Math.Pow(1f - t, 3.6);
+        }
+
+        // cubic-bezier(0.23, 1, 0.32, 1) — Emil Kowalski --ease-out
+        public static float EaseOut(float t)
+        {
+            t = Clamp01(t);
+            return 1f - (float)Math.Pow(1f - t, 4.0);
+        }
+
+        // cubic-bezier(0.32, 0.72, 0, 1) — --ease-drawer
+        public static float EaseDrawer(float t)
+        {
+            t = Clamp01(t);
+            return 1f - (float)Math.Pow(1f - t, 3.2);
+        }
+
+        public static float Lerp(float a, float b, float t)
+        {
+            return a + (b - a) * t;
+        }
+
+        public static Color LerpColor(Color a, Color b, float t)
+        {
+            t = Clamp01(t);
+            return Color.FromArgb(
+                (int)Math.Round(a.A + (b.A - a.A) * t),
+                (int)Math.Round(a.R + (b.R - a.R) * t),
+                (int)Math.Round(a.G + (b.G - a.G) * t),
+                (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        private static float Clamp01(float v)
+        {
+            return v < 0f ? 0f : (v > 1f ? 1f : v);
         }
     }
 

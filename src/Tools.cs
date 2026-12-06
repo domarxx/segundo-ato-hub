@@ -15,7 +15,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.1.1";
+        public const string Version = "2.2.0";
     }
 
     interface ISeparatorItem

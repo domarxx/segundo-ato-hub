@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.1.1.0")]
-[assembly: AssemblyFileVersion("2.1.1.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace YtDlpSimple
 {
@@ -74,11 +74,17 @@ namespace YtDlpSimple
 
         private Bitmap _backdropBitmap;
 
+        // Smooth drawer height animation (--ease-drawer)
+        private System.Windows.Forms.Timer _heightAnimTimer;
+        private readonly Stopwatch _heightWatch = Stopwatch.StartNew();
+        private long _heightAnimStartMs = 0;
+        private int _heightAnimFrom = 0;
+        private int _heightAnimTo = 0;
+        private bool _uiReady = false;
+
         // Header & Tabs
         private BrandHeader _header;
-        private GlassPanel _segmentedWrap;
-        private PillButton _tabDownload;
-        private PillButton _tabConvert;
+        private ElasticSegmentedControl _segmentedTabs;
         private PillButton _btnUpdateYtDlp;
 
         // Download tab controls
@@ -178,10 +184,12 @@ namespace YtDlpSimple
         {
             int w = Math.Max(16, ClientSize.Width);
             int h = Math.Max(16, ClientSize.Height);
-            if (_backdropBitmap == null || _backdropBitmap.Width != w || _backdropBitmap.Height != h)
+            // Reuse larger pre-rendered backdrop during smooth height transitions to keep 60fps
+            if (_backdropBitmap == null || _backdropBitmap.Width != w || _backdropBitmap.Height < h)
             {
+                int allocH = Math.Max(h, _heightAnimTo);
                 if (_backdropBitmap != null) _backdropBitmap.Dispose();
-                _backdropBitmap = CrmBackdropRenderer.Render(w, h, false);
+                _backdropBitmap = CrmBackdropRenderer.Render(w, Math.Max(16, allocH), false);
             }
             return _backdropBitmap;
         }
@@ -195,10 +203,10 @@ namespace YtDlpSimple
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _backdropBitmap != null)
+            if (disposing)
             {
-                _backdropBitmap.Dispose();
-                _backdropBitmap = null;
+                if (_heightAnimTimer != null) { _heightAnimTimer.Stop(); _heightAnimTimer.Dispose(); _heightAnimTimer = null; }
+                if (_backdropBitmap != null) { _backdropBitmap.Dispose(); _backdropBitmap = null; }
             }
             base.Dispose(disposing);
         }
@@ -251,35 +259,17 @@ namespace YtDlpSimple
             _header.Size = new Size(fullW, S(60));
             Controls.Add(_header);
 
-            // CRM-style Segmented Tab Bar (.crm-segmented)
+            // CRM Elastic Segmented Control (exact replica of CrmElasticSegmented.tsx)
             int navY = S(71);
-            int segPad = S(3);
-            int tab1W = S(142);
-            int tab2W = S(168);
-            int tabH = S(28);
-
-            _segmentedWrap = new GlassPanel();
-            _segmentedWrap.DrawGlassCard = true;
-            _segmentedWrap.CornerRadius = 11f;
-            _segmentedWrap.Location = new Point(margin, navY);
-            _segmentedWrap.Size = new Size(tab1W + tab2W + (segPad * 3), tabH + (segPad * 2));
-
-            _tabDownload = new PillButton();
-            _tabDownload.Text = "BAIXAR (YT-DLP)";
-            _tabDownload.ButtonStyle = PillButtonStyle.TabActive;
-            _tabDownload.Location = new Point(segPad, segPad);
-            _tabDownload.Size = new Size(tab1W, tabH);
-            _tabDownload.Click += delegate { SwitchTab(ActiveTab.Download); };
-            _segmentedWrap.Controls.Add(_tabDownload);
-
-            _tabConvert = new PillButton();
-            _tabConvert.Text = "CONVERTER (FFMPEG)";
-            _tabConvert.ButtonStyle = PillButtonStyle.TabInactive;
-            _tabConvert.Location = new Point(segPad + tab1W + segPad, segPad);
-            _tabConvert.Size = new Size(tab2W, tabH);
-            _tabConvert.Click += delegate { SwitchTab(ActiveTab.Convert); };
-            _segmentedWrap.Controls.Add(_tabConvert);
-            Controls.Add(_segmentedWrap);
+            _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Converter" });
+            _segmentedTabs.Location = new Point(margin, navY);
+            _segmentedTabs.Size = new Size(S(246), S(35));
+            _segmentedTabs.SelectedIndexChanged += delegate
+            {
+                ActiveTab next = (_segmentedTabs.SelectedIndex == 0) ? ActiveTab.Download : ActiveTab.Convert;
+                if (next != _activeTab) ApplyTabVisibility(next);
+            };
+            Controls.Add(_segmentedTabs);
 
             _btnUpdateYtDlp = new PillButton();
             _btnUpdateYtDlp.Text = "Atualizar yt-dlp";
@@ -329,9 +319,14 @@ namespace YtDlpSimple
             _txtLog.Visible = false;
             Controls.Add(_txtLog);
 
+            _heightAnimTimer = new System.Windows.Forms.Timer();
+            _heightAnimTimer.Interval = 16;
+            _heightAnimTimer.Tick += OnHeightAnimTick;
+
             ClientSize = new Size(fullW, S(460));
             ResumeLayout(true);
             ReflowLayout();
+            _uiReady = true;
 
             FormClosing += delegate
             {
@@ -818,12 +813,56 @@ namespace YtDlpSimple
         private void SwitchTab(ActiveTab tab)
         {
             if (_isBusy) return;
+            _segmentedTabs.SelectedIndex = (tab == ActiveTab.Download) ? 0 : 1;
+            ApplyTabVisibility(tab);
+        }
+
+        private void ApplyTabVisibility(ActiveTab tab)
+        {
             _activeTab = tab;
-            _tabDownload.ButtonStyle = (tab == ActiveTab.Download) ? PillButtonStyle.TabActive : PillButtonStyle.TabInactive;
-            _tabConvert.ButtonStyle = (tab == ActiveTab.Convert) ? PillButtonStyle.TabActive : PillButtonStyle.TabInactive;
             _panelDownload.Visible = (tab == ActiveTab.Download);
             _panelConvert.Visible = (tab == ActiveTab.Convert);
             ReflowLayout();
+        }
+
+        private void AnimateClientHeight(int targetW, int targetH)
+        {
+            if (!_uiReady || !IsHandleCreated || !Visible || Math.Abs(ClientSize.Height - targetH) < 2)
+            {
+                if (_heightAnimTimer != null) _heightAnimTimer.Stop();
+                _heightAnimTo = targetH;
+                ClientSize = new Size(targetW, targetH);
+                Invalidate(true);
+                return;
+            }
+
+            _heightAnimFrom = ClientSize.Height;
+            _heightAnimTo = targetH;
+            // Pre-allocate backdrop to max height before animating for tear-free 60fps
+            if (_backdropBitmap == null || _backdropBitmap.Width != targetW || _backdropBitmap.Height < Math.Max(_heightAnimFrom, _heightAnimTo))
+            {
+                if (_backdropBitmap != null) _backdropBitmap.Dispose();
+                _backdropBitmap = CrmBackdropRenderer.Render(targetW, Math.Max(_heightAnimFrom, _heightAnimTo), false);
+            }
+            _heightAnimStartMs = _heightWatch.ElapsedMilliseconds;
+            _heightAnimTimer.Start();
+        }
+
+        private void OnHeightAnimTick(object sender, EventArgs e)
+        {
+            long elapsed = _heightWatch.ElapsedMilliseconds - _heightAnimStartMs;
+            float p = Math.Min(1f, elapsed / 220f);
+            float eased = MotionEase.EaseDrawer(p);
+            int curH = (int)Math.Round(MotionEase.Lerp(_heightAnimFrom, _heightAnimTo, eased));
+            ClientSize = new Size(ClientSize.Width, curH);
+            if (p >= 1f)
+            {
+                _heightAnimTimer.Stop();
+                ClientSize = new Size(ClientSize.Width, _heightAnimTo);
+                // Re-render backdrop cleanly to final height
+                if (_backdropBitmap != null) { _backdropBitmap.Dispose(); _backdropBitmap = null; }
+                Invalidate(true);
+            }
         }
 
         private void ReflowLayout()
@@ -918,8 +957,7 @@ namespace YtDlpSimple
                 fy += S(8);
             }
 
-            ClientSize = new Size(contentW + (margin * 2), fy);
-            Invalidate(true);
+            AnimateClientHeight(contentW + (margin * 2), fy);
         }
 
         private Label CreateSectionLabel(string text, int x, int y)
@@ -2014,8 +2052,7 @@ namespace YtDlpSimple
 
         private void SetControlsBusy(bool busy, bool canCancel)
         {
-            _tabDownload.Enabled = !busy;
-            _tabConvert.Enabled = !busy;
+            _segmentedTabs.Enabled = !busy;
             _btnUpdateYtDlp.Enabled = !busy;
 
             // Download tab

@@ -313,10 +313,332 @@ namespace YtDlpSimple
         TabInactive
     }
 
+    // Exact GDI+ replica of CrmElasticSegmented.tsx (frosted glass pill + 2-stage stretch/compress physics)
+    class ElasticSegmentedControl : Control
+    {
+        public event EventHandler SelectedIndexChanged;
+
+        private readonly string[] _labels;
+        private int _selectedIndex = 0;
+        private int _hoverIndex = -1;
+
+        // Animation state (mirrors CrmElasticSegmented.tsx stages)
+        private float _pillLeft = 0f;
+        private float _pillWidth = 0f;
+        private float _startLeft = 0f;
+        private float _startWidth = 0f;
+        private float _stretchLeft = 0f;
+        private float _stretchWidth = 0f;
+        private float _targetLeft = 0f;
+        private float _targetWidth = 0f;
+        private int _animPhase = 0; // 0=idle, 1=stretch (175ms), 2=compress (260ms)
+        private long _phaseStartMs = 0;
+        private readonly Stopwatch _watch = Stopwatch.StartNew();
+        private readonly System.Windows.Forms.Timer _animTimer;
+        private bool _hasLayout = false;
+
+        private readonly Font _activeFont;
+        private readonly Font _inactiveFont;
+
+        public ElasticSegmentedControl(string[] labels)
+        {
+            _labels = labels;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            BackColor = BrandTheme.Background;
+            _activeFont = BrandAssets.CreateBodyFont(8.6f, FontStyle.Bold);
+            _inactiveFont = BrandAssets.CreateBodyFont(8.6f, FontStyle.Regular);
+
+            _animTimer = new System.Windows.Forms.Timer();
+            _animTimer.Interval = 16; // ~60fps
+            _animTimer.Tick += OnAnimTick;
+        }
+
+        public int SelectedIndex
+        {
+            get { return _selectedIndex; }
+            set { SelectIndex(value, true); }
+        }
+
+        public void SetSelectedIndexImmediate(int idx)
+        {
+            SelectIndex(idx, false);
+        }
+
+        private void SelectIndex(int idx, bool animate)
+        {
+            if (idx < 0 || idx >= _labels.Length) return;
+            if (idx == _selectedIndex && _hasLayout) return;
+
+            int prev = _selectedIndex;
+            _selectedIndex = idx;
+
+            RectangleF target = GetSegmentRect(idx);
+            if (!animate || !_hasLayout || prev == idx)
+            {
+                _animPhase = 0;
+                _animTimer.Stop();
+                _pillLeft = target.X;
+                _pillWidth = target.Width;
+                _hasLayout = true;
+                Invalidate();
+            }
+            else
+            {
+                // Stage 1: Stretch from current visual pill edge to target edge (interruptible)
+                _startLeft = _pillLeft;
+                _startWidth = _pillWidth;
+                _targetLeft = target.X;
+                _targetWidth = target.Width;
+                _stretchLeft = Math.Min(_startLeft, _targetLeft);
+                float stretchRight = Math.Max(_startLeft + _startWidth, _targetLeft + _targetWidth);
+                _stretchWidth = Math.Max(_targetWidth, stretchRight - _stretchLeft);
+
+                _animPhase = 1;
+                _phaseStartMs = _watch.ElapsedMilliseconds;
+                _animTimer.Start();
+            }
+
+            if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+        }
+
+        private void OnAnimTick(object sender, EventArgs e)
+        {
+            long elapsed = _watch.ElapsedMilliseconds - _phaseStartMs;
+            if (_animPhase == 1)
+            {
+                float p = Math.Min(1f, elapsed / 175f);
+                float eased = MotionEase.OutQuintSoft(p);
+                _pillLeft = MotionEase.Lerp(_startLeft, _stretchLeft, eased);
+                _pillWidth = MotionEase.Lerp(_startWidth, _stretchWidth, eased);
+                if (p >= 1f)
+                {
+                    _startLeft = _pillLeft;
+                    _startWidth = _pillWidth;
+                    _animPhase = 2;
+                    _phaseStartMs = _watch.ElapsedMilliseconds;
+                }
+                Invalidate();
+            }
+            else if (_animPhase == 2)
+            {
+                float p = Math.Min(1f, elapsed / 260f);
+                float eased = MotionEase.EaseOut(p);
+                _pillLeft = MotionEase.Lerp(_startLeft, _targetLeft, eased);
+                _pillWidth = MotionEase.Lerp(_startWidth, _targetWidth, eased);
+                if (p >= 1f)
+                {
+                    _pillLeft = _targetLeft;
+                    _pillWidth = _targetWidth;
+                    _animPhase = 0;
+                    _animTimer.Stop();
+                }
+                Invalidate();
+            }
+            else
+            {
+                _animTimer.Stop();
+            }
+        }
+
+        private RectangleF GetSegmentRect(int index)
+        {
+            float pad = 3.5f;
+            float gap = 3f;
+            int n = Math.Max(1, _labels.Length);
+            float usableW = Math.Max(10f, Width - (pad * 2f) - (gap * (n - 1)));
+            float segW = usableW / n;
+            float x = pad + index * (segW + gap);
+            return new RectangleF(x, pad, segW, Math.Max(10f, Height - (pad * 2f)));
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_animPhase == 0)
+            {
+                RectangleF r = GetSegmentRect(_selectedIndex);
+                _pillLeft = r.X;
+                _pillWidth = r.Width;
+                _hasLayout = true;
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int found = -1;
+            for (int i = 0; i < _labels.Length; i++)
+            {
+                if (GetSegmentRect(i).Contains(e.X, e.Y)) { found = i; break; }
+            }
+            if (found != _hoverIndex) { _hoverIndex = found; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverIndex != -1) { _hoverIndex = -1; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (!Enabled || e.Button != MouseButtons.Left) return;
+            for (int i = 0; i < _labels.Length; i++)
+            {
+                if (GetSegmentRect(i).Contains(e.X, e.Y))
+                {
+                    SelectIndex(i, true);
+                    break;
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
+
+            if (!_hasLayout)
+            {
+                RectangleF initR = GetSegmentRect(_selectedIndex);
+                _pillLeft = initR.X;
+                _pillWidth = initR.Width;
+                _hasLayout = true;
+            }
+
+            // Outer frosted track (.crm-segmented: rounded-12, bg-white/[0.04], border-white/12)
+            RectangleF trackRect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            float trackRadius = 12f;
+            using (GraphicsPath trackPath = BrandAssets.CreateRoundedRect(trackRect, trackRadius))
+            using (SolidBrush trackBg = new SolidBrush(Color.FromArgb(145, 14, 14, 19)))
+            using (SolidBrush trackTint = new SolidBrush(Color.FromArgb(11, 255, 255, 255)))
+            using (Pen trackBorder = new Pen(Color.FromArgb(32, 255, 255, 255), 1f))
+            {
+                g.FillPath(trackBg, trackPath);
+                g.FillPath(trackTint, trackPath);
+                g.DrawPath(trackBorder, trackPath);
+            }
+            using (Pen topGlow = new Pen(Color.FromArgb(18, 255, 255, 255), 1f))
+            {
+                g.DrawLine(topGlow, trackRadius, 1.5f, Width - trackRadius, 1.5f);
+            }
+
+            // Elastic frosted glass pill (bg-white/[0.13], border-white/20, inset top highlight)
+            float pad = 3.5f;
+            RectangleF pillRect = new RectangleF(_pillLeft, pad, Math.Max(8f, _pillWidth), Math.Max(8f, Height - (pad * 2f)));
+            float pillRadius = 9f;
+
+            // Subtle motion halo during stretch phase (mirrors blur(2.2px))
+            if (_animPhase == 1)
+            {
+                RectangleF haloRect = new RectangleF(pillRect.X - 1.5f, pillRect.Y - 0.5f, pillRect.Width + 3f, pillRect.Height + 1f);
+                using (GraphicsPath haloPath = BrandAssets.CreateRoundedRect(haloRect, pillRadius + 1f))
+                using (SolidBrush haloBrush = new SolidBrush(Color.FromArgb(18, 255, 255, 255)))
+                {
+                    g.FillPath(haloBrush, haloPath);
+                }
+            }
+
+            using (GraphicsPath pillPath = BrandAssets.CreateRoundedRect(pillRect, pillRadius))
+            using (LinearGradientBrush pillFill = new LinearGradientBrush(
+                pillRect,
+                Color.FromArgb(44, 255, 255, 255),
+                Color.FromArgb(26, 255, 255, 255),
+                LinearGradientMode.Vertical))
+            using (Pen pillBorder = new Pen(Color.FromArgb(56, 255, 255, 255), 1f))
+            {
+                g.FillPath(pillFill, pillPath);
+                g.DrawPath(pillBorder, pillPath);
+            }
+            using (Pen pillHi = new Pen(Color.FromArgb(44, 255, 255, 255), 1f))
+            {
+                g.DrawLine(pillHi, pillRect.X + pillRadius, pillRect.Y + 1f, pillRect.Right - pillRadius, pillRect.Y + 1f);
+            }
+
+            // Labels + minimalist vector icons (matches Tabela | Matriz in CRM)
+            for (int i = 0; i < _labels.Length; i++)
+            {
+                RectangleF seg = GetSegmentRect(i);
+                bool active = (i == _selectedIndex);
+                bool hovered = (i == _hoverIndex) && !active && Enabled;
+                Color fg = !Enabled
+                    ? Color.FromArgb(95, 95, 105)
+                    : (active ? BrandTheme.Foreground : (hovered ? Color.FromArgb(230, 255, 255, 255) : Color.FromArgb(156, 255, 255, 255)));
+
+                Font useFont = active ? _activeFont : _inactiveFont;
+                SizeF textSz = g.MeasureString(_labels[i], useFont);
+                float iconSize = 12f;
+                float iconGap = 6f;
+                float totalW = iconSize + iconGap + textSz.Width;
+                float startX = seg.X + (seg.Width - totalW) / 2f;
+                float centerY = seg.Y + seg.Height / 2f;
+
+                DrawSegmentIcon(g, i, startX, centerY - iconSize / 2f, iconSize, fg);
+
+                using (SolidBrush tb = new SolidBrush(fg))
+                {
+                    g.DrawString(_labels[i], useFont, tb, startX + iconSize + iconGap, centerY - textSz.Height / 2f + 0.5f);
+                }
+            }
+        }
+
+        private static void DrawSegmentIcon(Graphics g, int idx, float x, float y, float sz, Color col)
+        {
+            using (Pen p = new Pen(col, 1.45f))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                p.LineJoin = LineJoin.Round;
+
+                if (idx == 0)
+                {
+                    // Download arrow icon
+                    float cx = x + sz * 0.5f;
+                    g.DrawLine(p, cx, y + 1.5f, cx, y + sz * 0.68f);
+                    g.DrawLines(p, new PointF[]
+                    {
+                        new PointF(cx - 3.0f, y + sz * 0.44f),
+                        new PointF(cx, y + sz * 0.72f),
+                        new PointF(cx + 3.0f, y + sz * 0.44f)
+                    });
+                    g.DrawLine(p, x + 2f, y + sz - 1.5f, x + sz - 2f, y + sz - 1.5f);
+                }
+                else
+                {
+                    // Convert / swap cycle icon
+                    RectangleF arcR = new RectangleF(x + 1.5f, y + 1.5f, sz - 3f, sz - 3f);
+                    g.DrawArc(p, arcR, 200, 145);
+                    g.DrawArc(p, arcR, 20, 145);
+                    g.DrawLine(p, x + sz - 2.2f, y + 2.2f, x + sz - 2.0f, y + 5.0f);
+                    g.DrawLine(p, x + 2.2f, y + sz - 2.2f, x + 2.0f, y + sz - 5.0f);
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_animTimer != null) { _animTimer.Stop(); _animTimer.Dispose(); }
+                if (_activeFont != null) _activeFont.Dispose();
+                if (_inactiveFont != null) _inactiveFont.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     class PillButton : Control
     {
         private bool _hover = false;
         private bool _pressed = false;
+        private float _hoverAmt = 0f;
+        private float _pressAmt = 0f;
+        private System.Windows.Forms.Timer _animTimer;
         private PillButtonStyle _style = PillButtonStyle.Secondary;
         private bool _useDisplayFont = false;
         private Font _customFont;
@@ -328,6 +650,20 @@ namespace YtDlpSimple
             BackColor = Color.Transparent;
             ForeColor = BrandTheme.Foreground;
             _customFont = BrandAssets.CreateBodyFont(8.5f, FontStyle.Bold);
+
+            _animTimer = new System.Windows.Forms.Timer();
+            _animTimer.Interval = 16;
+            _animTimer.Tick += delegate
+            {
+                float targetH = _hover ? 1f : 0f;
+                float targetP = _pressed ? 1f : 0f;
+                _hoverAmt += (targetH - _hoverAmt) * 0.28f;
+                _pressAmt += (targetP - _pressAmt) * 0.36f;
+                if (Math.Abs(targetH - _hoverAmt) < 0.02f) _hoverAmt = targetH;
+                if (Math.Abs(targetP - _pressAmt) < 0.02f) _pressAmt = targetP;
+                Invalidate();
+                if (_hoverAmt == targetH && _pressAmt == targetP) _animTimer.Stop();
+            };
         }
 
         public PillButtonStyle ButtonStyle
@@ -350,10 +686,10 @@ namespace YtDlpSimple
             }
         }
 
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _pressed = false; Invalidate(); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _pressed = false; Invalidate(); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; _animTimer.Start(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _pressed = false; _animTimer.Start(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _pressed = true; _animTimer.Start(); } }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _pressed = false; _animTimer.Start(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -367,7 +703,6 @@ namespace YtDlpSimple
             Color border = BrandTheme.Border;
             Color fg = BrandTheme.Foreground;
             float borderW = 1f;
-            bool isRoundedBox = (_style == PillButtonStyle.TabActive || _style == PillButtonStyle.TabInactive);
 
             if (!Enabled)
             {
@@ -377,48 +712,38 @@ namespace YtDlpSimple
             }
             else if (_style == PillButtonStyle.Accent)
             {
-                bg = _pressed ? BrandTheme.AccentPressed : (_hover ? BrandTheme.AccentHover : BrandTheme.Accent);
-                border = bg;
-                fg = BrandTheme.Foreground;
-                borderW = 0f;
-            }
-            else if (_style == PillButtonStyle.TabActive)
-            {
-                bg = BrandTheme.Accent;
-                border = Color.FromArgb(70, 255, 160, 175);
+                Color baseBg = MotionEase.LerpColor(BrandTheme.Accent, BrandTheme.AccentHover, _hoverAmt);
+                bg = MotionEase.LerpColor(baseBg, BrandTheme.AccentPressed, _pressAmt);
+                border = Color.FromArgb(45, 255, 180, 190);
                 fg = BrandTheme.Foreground;
                 borderW = 1f;
             }
-            else if (_style == PillButtonStyle.TabInactive)
-            {
-                bg = _hover ? Color.FromArgb(26, 255, 255, 255) : Color.Transparent;
-                border = Color.Transparent;
-                fg = _hover ? BrandTheme.Foreground : BrandTheme.MutedForeground;
-                borderW = 0f;
-            }
             else if (_style == PillButtonStyle.OutlineDanger)
             {
-                bg = _pressed ? Color.FromArgb(190, 45, 14, 18) : (_hover ? Color.FromArgb(180, 36, 12, 16) : BrandTheme.Surface);
+                bg = MotionEase.LerpColor(BrandTheme.Surface, Color.FromArgb(190, 42, 14, 18), _hoverAmt);
                 border = BrandTheme.Accent;
                 fg = BrandTheme.Foreground;
                 borderW = 1.5f;
             }
             else if (_style == PillButtonStyle.Ghost)
             {
-                bg = _hover ? Color.FromArgb(28, 255, 255, 255) : Color.Transparent;
+                bg = Color.FromArgb((int)(28 * _hoverAmt), 255, 255, 255);
                 border = Color.Transparent;
-                fg = _hover ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+                fg = MotionEase.LerpColor(BrandTheme.MutedForeground, BrandTheme.Foreground, _hoverAmt);
                 borderW = 0f;
             }
             else
             {
-                bg = _pressed ? Color.FromArgb(195, 22, 22, 30) : (_hover ? BrandTheme.SecondaryHover : BrandTheme.Surface);
-                border = _hover ? Color.FromArgb(115, 255, 255, 255) : BrandTheme.Border;
+                bg = MotionEase.LerpColor(BrandTheme.Surface, BrandTheme.SecondaryHover, _hoverAmt);
+                border = MotionEase.LerpColor(BrandTheme.Border, Color.FromArgb(115, 255, 255, 255), _hoverAmt);
                 fg = BrandTheme.Foreground;
             }
 
-            RectangleF rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
-            float radius = isRoundedBox ? 9f : (rect.Height / 2f);
+            // Micro active press scale (mirrors .crm-btn:active { transform: scale(0.97) })
+            float shrinkX = (Width * 0.015f) * _pressAmt;
+            float shrinkY = (Height * 0.03f) * _pressAmt;
+            RectangleF rect = new RectangleF(1f + shrinkX, 1f + shrinkY, Width - 2.5f - (shrinkX * 2f), Height - 2.5f - (shrinkY * 2f));
+            float radius = rect.Height / 2f;
 
             using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, radius))
             {
@@ -445,7 +770,11 @@ namespace YtDlpSimple
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _customFont != null) _customFont.Dispose();
+            if (disposing)
+            {
+                if (_animTimer != null) { _animTimer.Stop(); _animTimer.Dispose(); }
+                if (_customFont != null) _customFont.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
@@ -945,7 +1274,8 @@ namespace YtDlpSimple
 
     class CleanProgressBar : Control
     {
-        private double _value = 0;
+        private double _targetValue = 0;
+        private double _displayValue = 0;
         private bool _indeterminate = false;
         private int _marqueePos = 0;
         private System.Windows.Forms.Timer _timer;
@@ -961,21 +1291,48 @@ namespace YtDlpSimple
             Height = 5;
 
             _timer = new System.Windows.Forms.Timer();
-            _timer.Interval = 22;
+            _timer.Interval = 16;
             _timer.Tick += delegate
             {
-                _marqueePos = (_marqueePos + 7) % Math.Max(1, Width + 140);
-                Invalidate();
+                if (_indeterminate)
+                {
+                    _marqueePos = (_marqueePos + 6) % Math.Max(1, Width + 140);
+                    Invalidate();
+                }
+                else
+                {
+                    double diff = _targetValue - _displayValue;
+                    if (Math.Abs(diff) < 0.15)
+                    {
+                        _displayValue = _targetValue;
+                        _timer.Stop();
+                    }
+                    else
+                    {
+                        _displayValue += diff * 0.22;
+                    }
+                    Invalidate();
+                }
             };
         }
 
         public double Value
         {
-            get { return _value; }
+            get { return _targetValue; }
             set
             {
                 double clamped = Math.Max(0, Math.Min(100, value));
-                if (Math.Abs(_value - clamped) > 0.01) { _value = clamped; Invalidate(); }
+                _targetValue = clamped;
+                if (clamped == 0)
+                {
+                    _displayValue = 0;
+                    if (!_indeterminate) _timer.Stop();
+                    Invalidate();
+                }
+                else if (!_indeterminate)
+                {
+                    _timer.Start();
+                }
             }
         }
 
@@ -986,7 +1343,7 @@ namespace YtDlpSimple
             {
                 _indeterminate = value;
                 if (_indeterminate) { _marqueePos = 0; _timer.Start(); }
-                else { _timer.Stop(); }
+                else if (Math.Abs(_targetValue - _displayValue) < 0.15) { _timer.Stop(); }
                 Invalidate();
             }
         }
@@ -1016,9 +1373,9 @@ namespace YtDlpSimple
                         g.FillPath(fg, fgPath);
                     }
                 }
-                else if (_value > 0)
+                else if (_displayValue > 0)
                 {
-                    float fillW = (float)(Width * (_value / 100.0));
+                    float fillW = (float)(Width * (_displayValue / 100.0));
                     if (fillW > 1f)
                     {
                         using (GraphicsPath fgPath = BrandAssets.CreateRoundedRect(new RectangleF(0, 0, fillW, Height), r))
