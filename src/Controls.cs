@@ -232,10 +232,11 @@ namespace YtDlpSimple
         private Font _verFont;
         private Font _badgeFont;
 
-        // Integrated window controls (minimize & close)
+        // Integrated window controls (minimize & close) + clickable brand logo
+        private RectangleF _logoRect;
         private RectangleF _minRect;
         private RectangleF _closeRect;
-        private int _hoverWinBtn = 0; // 0=none, 1=min, 2=close
+        private int _hoverWinBtn = 0; // 0=none, 1=min, 2=close, 3=logo
 
         public BrandHeader()
         {
@@ -291,6 +292,7 @@ namespace YtDlpSimple
             int next = 0;
             if (_closeRect.Contains(e.X, e.Y)) next = 2;
             else if (_minRect.Contains(e.X, e.Y)) next = 1;
+            else if (_logoRect.Contains(e.X, e.Y)) next = 3;
             Cursor = next > 0 ? Cursors.Hand : Cursors.Default;
             if (next != _hoverWinBtn)
             {
@@ -328,6 +330,11 @@ namespace YtDlpSimple
                 parent.WindowState = FormWindowState.Minimized;
                 return;
             }
+            if (_logoRect.Contains(e.X, e.Y))
+            {
+                try { Process.Start(new ProcessStartInfo(AppInfo.BrandSiteUrl) { UseShellExecute = true }); } catch { }
+                return;
+            }
 
             // Drag frameless window by header bar
             ReleaseCapture();
@@ -359,7 +366,9 @@ namespace YtDlpSimple
             // Official 1-line horizontal SegundoAto_Negativo.svg with continuously rotating crimson 'o'
             float logoH = 22f * scale;
             float logoW = logoH * (BrandAssets.OfficialLogoViewW / BrandAssets.OfficialLogoViewH);
-            BrandAssets.DrawOfficialLogo(g, padX, centerY - logoH / 2f + (1f * scale), logoH, _angle);
+            float logoY = centerY - logoH / 2f + (1f * scale);
+            _logoRect = new RectangleF(padX - 4f, logoY - 4f, logoW + 8f, logoH + 8f);
+            BrandAssets.DrawOfficialLogo(g, padX, logoY, logoH, _angle);
 
             float sepX = padX + logoW + 12f * scale;
             using (Pen sepPen = new Pen(BrandTheme.Border, 1.2f))

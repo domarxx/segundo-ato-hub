@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
 ```
 
 ## Versionamento
-Segue **Semantic Versioning (SemVer)** — versão atual: **`2.6.0`** (ver `VERSION`).
+Segue **Semantic Versioning (SemVer)** — versão atual: **`2.6.1`** (ver `VERSION`).
 
 ## Créditos
 - Motor de download: [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp)
