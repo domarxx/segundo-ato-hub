@@ -1,6 +1,10 @@
 # Segundo Ato YTDLP Simple
 
-Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, reunindo o motor **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads) e o **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) em um único executável portátil (~165 KB).
+Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, reunindo o motor **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads) e o **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) em um único executável portátil (~210 KB).
+
+<p align="center">
+  <img src="assets/preview.png" alt="Segundo Ato YTDLP Simple — Interface principal" width="640" />
+</p>
 
 ## Recursos
 
@@ -34,6 +38,8 @@ Interface gráfica minimalista, nativa para Windows e com identidade visual **Se
 
 ## Como usar
 Baixe e execute [`dist/Segundo Ato YTDLP Simple.exe`](dist/Segundo%20Ato%20YTDLP%20Simple.exe) no Windows 10/11.
+
+> **Aviso do Windows SmartScreen:** Como o executável é open-source e não possui certificado comercial de assinatura digital (*Code Signing*), o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução. Clique em **Mais informações** → **Executar assim mesmo** (ou compile localmente a partir do código-fonte abaixo).
 
 ## Como compilar do zero (Zero-Dependency)
 Não precisa instalar Visual Studio, .NET SDK, Node ou Python — usa o compilador `csc.exe` nativo do Windows:
