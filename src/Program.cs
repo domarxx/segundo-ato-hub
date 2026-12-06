@@ -21,8 +21,8 @@ using System.Xml;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace YtDlpSimple
 {
@@ -2023,7 +2023,6 @@ namespace YtDlpSimple
         private CleanCheckBox _chkPlaylist;
         private PillButton _btnDownload;
         private PillButton _btnOpenFolder;
-        private PillButton _btnTestSetup;
         private PillButton _btnToggleLog;
         private CleanProgressBar _progressBar;
         private Label _lblStatus;
@@ -2211,11 +2210,11 @@ namespace YtDlpSimple
 
             y += 44;
 
-            // Row 4: Playlist checkbox + Test setup preview + Details toggle
+            // Row 4: Playlist checkbox + Details toggle
             _chkPlaylist = new CleanCheckBox();
             _chkPlaylist.Text = "Baixar playlist inteira";
             _chkPlaylist.Location = new Point(margin, y + 2);
-            _chkPlaylist.Size = new Size(210, 22);
+            _chkPlaylist.Size = new Size(220, 22);
             Controls.Add(_chkPlaylist);
 
             _btnToggleLog = new PillButton();
@@ -2225,16 +2224,6 @@ namespace YtDlpSimple
             _btnToggleLog.Location = new Point(margin + contentW - 102, y);
             _btnToggleLog.Click += delegate { ToggleLogPanel(); };
             Controls.Add(_btnToggleLog);
-
-            _btnTestSetup = new PillButton();
-            _btnTestSetup.Text = "Testar aviso";
-            _btnTestSetup.ButtonStyle = PillButtonStyle.Ghost;
-            _btnTestSetup.Size = new Size(96, 26);
-            _btnTestSetup.Location = new Point(_btnToggleLog.Left - 96 - 6, y);
-            _btnTestSetup.Click += delegate { PreviewSetupDialog(); };
-            Controls.Add(_btnTestSetup);
-
-            tip.SetToolTip(_btnTestSetup, "Simula a janela de aviso e confirmação exibida para quem não tem yt-dlp/FFmpeg");
 
             y += 38;
 
@@ -2522,24 +2511,6 @@ namespace YtDlpSimple
 
             PromptAndInstallMissingTools(!hasYtDlp, !hasFfmpeg, onReadyAfterInstall);
             return false;
-        }
-
-        private void PreviewSetupDialog()
-        {
-            if (_isDownloading || _isFetching || _isInstallingDeps) return;
-
-            using (DependencyPromptForm dlg = new DependencyPromptForm(true, true, ToolManager.LocalBinDir))
-            {
-                DialogResult res = dlg.ShowDialog(this);
-                if (res == DialogResult.OK)
-                {
-                    SetStatus("Simulação: clicou em 'OK, BAIXAR AGORA' (nenhum download foi iniciado).", false);
-                }
-                else
-                {
-                    SetStatus("Simulação: aviso fechado em 'Desistir'.", false);
-                }
-            }
         }
 
         private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, Action onSuccess)
@@ -3307,7 +3278,6 @@ namespace YtDlpSimple
             _cmbFormat.Enabled = !busy;
             _cmbQuality.Enabled = !busy;
             _chkPlaylist.Enabled = !busy;
-            _btnTestSetup.Enabled = !busy;
 
             if (downloading)
             {

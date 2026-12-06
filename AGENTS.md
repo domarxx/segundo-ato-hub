@@ -32,7 +32,7 @@
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado automaticamente pelo `build.ps1` com o símbolo oficial `#E11D3B`.
 - `build.ps1` — Gera `assets/segundoato.ico` e invoca `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` com `/target:winexe /optimize+ /codepage:65001 /win32icon:` e `/resource:` gerando `dist/Segundo Ato YTDLP Simple.exe`.
 - `dist/Segundo Ato YTDLP Simple.exe` — Binário portátil final (~130 KB), pode ser movido livremente para qualquer pasta ou Área de Trabalho.
-- `VERSION` — Versão atual SemVer do projeto (`1.3.0`).
+- `VERSION` — Versão atual SemVer do projeto (`1.3.1`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos.
