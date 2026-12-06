@@ -1,0 +1,56 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build portable executable
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
+          Copy-Item "dist\Segundo Ato YTDLP Simple.exe" "dist\Segundo-Ato-YTDLP-Simple.exe" -Force
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v" + (Get-Content "VERSION" -Raw).Trim() }
+          $asset = "dist\Segundo-Ato-YTDLP-Simple.exe"
+          $notes = @"
+          Executável portátil para Windows 10/11 — basta baixar **Segundo-Ato-YTDLP-Simple.exe** abaixo e executar (não requer instalação).
+
+          ### Principais recursos
+          - **Aba Baixar (yt-dlp):** suporte a mais de 1.000 sites (YouTube, Instagram, TikTok, X, Vimeo, Twitch, SoundCloud e mais), seleção de formato/qualidade/streams, fila em lote, corte visual por timeline, legendas, cookies do navegador, SponsorBlock e metadados.
+          - **Aba Converter (FFmpeg):** conversão de vídeo e áudio com drag-and-drop (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, MP3/WAV/FLAC/M4A/OPUS/OGG), chips rápidos de qualidade, normalização/mudo, rotação, FPS e corte visual.
+          - **Auto-setup e Auto-update:** baixa ``yt-dlp`` e ``FFmpeg`` mediante confirmação na primeira execução e avisa automaticamente quando houver novas versões.
+
+          > **Nota (Windows SmartScreen):** por ser open-source sem certificado pago de assinatura digital, o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução — clique em **Mais informações → Executar assim mesmo**.
+          "@
+
+          $exists = $false
+          try {
+            gh release view $tag 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+
+          if ($exists) {
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset `
+              --title "Segundo Ato YTDLP Simple $tag" `
+              --notes $notes `
+              --latest
+          }

@@ -17,7 +17,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.7.2";
+        public const string Version = "2.7.3";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-ytdlp-simple";

@@ -45,7 +45,7 @@ Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — al
 - **Aviso de nova versão:** ao abrir, verifica silenciosamente se há uma versão SemVer mais nova neste repositório (Releases ou Tags) e permite atualizar o `.exe` com 1 clique.
 
 ## Como usar
-Baixe e execute [`dist/Segundo Ato YTDLP Simple.exe`](dist/Segundo%20Ato%20YTDLP%20Simple.exe) no Windows 10/11.
+Baixe a versão mais recente (`Segundo-Ato-YTDLP-Simple.exe`) na página de **[Releases](https://github.com/domarxx/segundo-ato-ytdlp-simple/releases/latest)** e execute diretamente no Windows 10/11 (não precisa instalar).
 
 > **Aviso do Windows SmartScreen:** Como o executável é open-source e não possui certificado comercial de assinatura digital (*Code Signing*), o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução. Clique em **Mais informações** → **Executar assim mesmo** (ou compile localmente a partir do código-fonte abaixo).
 
