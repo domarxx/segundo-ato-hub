@@ -15,7 +15,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
     }
 
     interface ISeparatorItem
@@ -627,16 +627,41 @@ namespace YtDlpSimple
         }
     }
 
-    class DependencyPromptForm : Form
+    class DependencyPromptForm : Form, IBackdropHost
     {
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_CAPTION_COLOR = 35;
+        private Bitmap _backdrop;
+
+        public Bitmap GetBackdropBitmap()
+        {
+            if (_backdrop == null || _backdrop.Width != ClientSize.Width || _backdrop.Height != ClientSize.Height)
+            {
+                if (_backdrop != null) _backdrop.Dispose();
+                _backdrop = CrmBackdropRenderer.Render(Math.Max(16, ClientSize.Width), Math.Max(16, ClientSize.Height), true);
+            }
+            return _backdrop;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Bitmap bg = GetBackdropBitmap();
+            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
+            else base.OnPaintBackground(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _backdrop != null) { _backdrop.Dispose(); _backdrop = null; }
+            base.Dispose(disposing);
+        }
 
         public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, string targetDir)
         {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             SuspendLayout();
             Text = AppInfo.Name + " · Componentes necessários";
             Icon = BrandAssets.CreateWindowIcon();
@@ -660,15 +685,18 @@ namespace YtDlpSimple
             int contentW = 472;
             int fullW = contentW + (margin * 2);
 
-            Panel topBar = new Panel();
+            GlassPanel topBar = new GlassPanel();
             topBar.Location = new Point(0, 0);
             topBar.Size = new Size(fullW, 56);
-            topBar.BackColor = BrandTheme.HeaderBg;
             topBar.Paint += delegate(object s, PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
+                {
+                    g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);
+                }
                 float cy = topBar.Height / 2f;
                 BrandAssets.DrawSegundoAtoMark(g, margin + 11f, cy, 22f, 0f, BrandTheme.Accent);
                 using (Font f = BrandAssets.CreateDisplayFont(11f))
@@ -690,15 +718,17 @@ namespace YtDlpSimple
             lblIntro.Text = "Este aplicativo é apenas uma interface gráfica. O motor responsável pelos downloads por trás dele é o projeto open-source yt-dlp, com apoio do FFmpeg para juntar vídeo+áudio e converter formatos.";
             lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
             lblIntro.ForeColor = BrandTheme.Foreground;
+            lblIntro.BackColor = Color.Transparent;
             lblIntro.Location = new Point(margin, y);
             lblIntro.Size = new Size(contentW, 58);
             Controls.Add(lblIntro);
 
             y += 66;
 
-            Panel card = new Panel();
+            GlassPanel card = new GlassPanel();
+            card.DrawGlassCard = true;
+            card.CornerRadius = 10f;
             card.Location = new Point(margin, y);
-            card.BackColor = BrandTheme.Surface;
             card.Padding = new Padding(14, 12, 14, 12);
 
             int cyCard = 12;
@@ -706,6 +736,7 @@ namespace YtDlpSimple
             lblCardTitle.Text = "O QUE SERÁ BAIXADO AUTOMATICAMENTE:";
             lblCardTitle.Font = BrandAssets.CreateBodyFont(7.6f, FontStyle.Bold);
             lblCardTitle.ForeColor = BrandTheme.Accent;
+            lblCardTitle.BackColor = Color.Transparent;
             lblCardTitle.AutoSize = true;
             lblCardTitle.Location = new Point(14, cyCard);
             card.Controls.Add(lblCardTitle);
@@ -717,6 +748,7 @@ namespace YtDlpSimple
                 l1.Text = "• yt-dlp.exe (~23 MB) — motor principal de download";
                 l1.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
                 l1.ForeColor = BrandTheme.Foreground;
+                l1.BackColor = Color.Transparent;
                 l1.AutoSize = true;
                 l1.Location = new Point(14, cyCard);
                 card.Controls.Add(l1);
@@ -729,6 +761,7 @@ namespace YtDlpSimple
                 l2.Text = "• FFmpeg (~88 MB) — conversão de arquivos e junção de vídeo+áudio";
                 l2.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
                 l2.ForeColor = BrandTheme.Foreground;
+                l2.BackColor = Color.Transparent;
                 l2.AutoSize = true;
                 l2.Location = new Point(14, cyCard);
                 card.Controls.Add(l2);
@@ -740,19 +773,13 @@ namespace YtDlpSimple
             lblDest.Text = "Salvo apenas em: " + targetDir + "\nNada é instalado no Windows nem alterado no sistema.";
             lblDest.Font = BrandAssets.CreateBodyFont(8.0f, FontStyle.Regular);
             lblDest.ForeColor = BrandTheme.MutedForeground;
+            lblDest.BackColor = Color.Transparent;
             lblDest.Location = new Point(14, cyCard);
             lblDest.Size = new Size(contentW - 28, 34);
             card.Controls.Add(lblDest);
             cyCard += 42;
 
             card.Size = new Size(contentW, cyCard);
-            card.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (Pen p = new Pen(BrandTheme.Border, 1f))
-                {
-                    e.Graphics.DrawRectangle(p, 0, 0, card.Width - 1, card.Height - 1);
-                }
-            };
             Controls.Add(card);
 
             y += card.Height + 16;
@@ -761,6 +788,7 @@ namespace YtDlpSimple
             lblLinksTitle.Text = "REPOSITÓRIOS OFICIAIS NO GITHUB (CONFIRA ANTES DE INSTALAR):";
             lblLinksTitle.Font = BrandAssets.CreateBodyFont(7.5f, FontStyle.Bold);
             lblLinksTitle.ForeColor = BrandTheme.MutedForeground;
+            lblLinksTitle.BackColor = Color.Transparent;
             lblLinksTitle.AutoSize = true;
             lblLinksTitle.Location = new Point(margin, y);
             Controls.Add(lblLinksTitle);
@@ -815,7 +843,7 @@ namespace YtDlpSimple
             lnk.LinkColor = BrandTheme.Accent;
             lnk.ActiveLinkColor = BrandTheme.Foreground;
             lnk.VisitedLinkColor = BrandTheme.Accent;
-            lnk.BackColor = BrandTheme.Background;
+            lnk.BackColor = Color.Transparent;
             lnk.AutoSize = true;
             lnk.Location = new Point(x, y);
             lnk.LinkClicked += delegate

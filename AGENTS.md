@@ -20,15 +20,15 @@
   ```
 
 ## 3. Arquitetura e Arquivos
-- `src/Brand.cs` — `BrandTheme` (paleta Segundo Ato: `#000000`, `#141414`, `#E11D3B`), `SvgPathParser` (parser vetorial SVG `M/L/H/V/C/S/Z`) e `BrandAssets` (fonte embutida `Urbanist-Black.ttf`, renderização vetorial do logo oficial `SegundoAto_Negativo_Alt.svg` e ícone).
-- `src/Controls.cs` — Controles 100% desenhados em GDI+ (zero artefatos Win32): `BrandHeader` (logo oficial com rotação contínua de 5s no símbolo vermelho + versão), `PillButton`, `StyledTextBox` (single/multiline com cue banner), `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog` (COM `IFileOpenDialog`).
+- `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer` (bloom radial carmesim + azul petróleo, vidro canelado `-34°`, vinheta radial e grão fino de filme), `SvgPathParser` (parser vetorial SVG `M/L/H/V/C/S/Z`) e `BrandAssets` (fonte embutida `Urbanist-Black.ttf`, renderização vetorial do logo oficial `SegundoAto_Negativo_Alt.svg` e ícone).
+- `src/Controls.cs` — Controles 100% desenhados em GDI+ sobre o backdrop glass (zero artefatos Win32): `GlassPanel`, `BrandHeader` (logo oficial com rotação contínua de 5s no símbolo vermelho + versão), `PillButton` (`NoWrap`), `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog` (COM `IFileOpenDialog`).
 - `src/Tools.cs` — `AppInfo`, modelos de opções, `ToolManager` (resolução de binários, `ProbeDurationSeconds` via `ffprobe`, `BuildYtDlpArguments`, `BuildFfmpegArguments`, `BuildUniqueOutputPath`) e `DependencyPromptForm`.
 - `src/Program.cs` — Entry point (`Program`) e `MainForm` com abas **BAIXAR (YT-DLP)** e **CONVERTER (FFMPEG)**, drag-and-drop global, modo lote, painel avançado recolhível, progresso em tempo real e log colapsável.
 - `assets/Urbanist-Black.ttf` — Fonte display oficial (embutida via `/resource:`).
 - `assets/SegundoAto_Negativo_Alt.svg` — Logotipo oficial do header do Site Segundo Ato (embutido via `/resource:`).
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
-- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~165 KB).
-- `VERSION` — Versão atual SemVer (`2.0.0`).
+- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~170 KB).
+- `VERSION` — Versão atual SemVer (`2.1.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

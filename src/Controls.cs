@@ -128,6 +128,48 @@ namespace YtDlpSimple
         }
     }
 
+    // Transparent/Glass container that composites directly over the CRM backdrop bitmap
+    class GlassPanel : Panel
+    {
+        public bool DrawGlassCard { get; set; }
+        public float CornerRadius { get; set; }
+
+        public GlassPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            DrawGlassCard = false;
+            CornerRadius = 10f;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            CrmBackdropRenderer.PaintBackdropBehind(this, e.Graphics);
+            if (DrawGlassCard)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, CornerRadius))
+                using (LinearGradientBrush fill = new LinearGradientBrush(
+                    rect,
+                    Color.FromArgb(158, 20, 20, 26),
+                    Color.FromArgb(188, 10, 10, 14),
+                    LinearGradientMode.Vertical))
+                using (Pen border = new Pen(BrandTheme.BorderSubtle, 1f))
+                {
+                    g.FillPath(fill, path);
+                    g.DrawPath(border, path);
+                }
+                // Subtle glass top highlight (inset 0 1px 0 rgba(255,255,255,0.12))
+                using (Pen hi = new Pen(BrandTheme.TopHighlight, 1f))
+                {
+                    g.DrawLine(hi, CornerRadius, 1.5f, Width - CornerRadius, 1.5f);
+                }
+            }
+        }
+    }
+
     class BrandHeader : Control
     {
         private bool _fastSpin = false;
@@ -144,7 +186,7 @@ namespace YtDlpSimple
         public BrandHeader()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = BrandTheme.HeaderBg;
+            BackColor = BrandTheme.Background;
             _subFont = BrandAssets.CreateBodyFont(8.2f, FontStyle.Bold);
             _verFont = BrandAssets.CreateBodyFont(7.2f, FontStyle.Regular);
             _badgeFont = BrandAssets.CreateBodyFont(7.2f, FontStyle.Bold);
@@ -185,7 +227,13 @@ namespace YtDlpSimple
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            g.Clear(BrandTheme.HeaderBg);
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
+
+            // Translucent CRM glass header (.crm-glass-header)
+            using (SolidBrush glass = new SolidBrush(BrandTheme.HeaderBg))
+            {
+                g.FillRectangle(glass, 0, 0, Width, Height);
+            }
 
             float scale = Height / 60f;
             float padX = 22f * scale;
@@ -219,7 +267,7 @@ namespace YtDlpSimple
             RectangleF pillRect = new RectangleF(Width - padX - pillW, centerY - pillH / 2f, pillW, pillH);
 
             using (GraphicsPath pillPath = BrandAssets.CreateRoundedRect(pillRect, pillH / 2f))
-            using (SolidBrush pillBg = new SolidBrush(BrandTheme.Surface))
+            using (SolidBrush pillBg = new SolidBrush(Color.FromArgb(165, 16, 16, 22)))
             using (Pen pillBorder = new Pen(BrandTheme.BorderSubtle, 1f))
             {
                 g.FillPath(pillBg, pillPath);
@@ -313,16 +361,19 @@ namespace YtDlpSimple
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
+
             Color bg = BrandTheme.Secondary;
             Color border = BrandTheme.Border;
             Color fg = BrandTheme.Foreground;
             float borderW = 1f;
+            bool isRoundedBox = (_style == PillButtonStyle.TabActive || _style == PillButtonStyle.TabInactive);
 
             if (!Enabled)
             {
-                bg = Color.FromArgb(20, 20, 20);
-                border = Color.FromArgb(34, 34, 34);
-                fg = Color.FromArgb(90, 90, 90);
+                bg = Color.FromArgb(120, 18, 18, 24);
+                border = Color.FromArgb(20, 255, 255, 255);
+                fg = Color.FromArgb(95, 95, 105);
             }
             else if (_style == PillButtonStyle.Accent)
             {
@@ -334,39 +385,40 @@ namespace YtDlpSimple
             else if (_style == PillButtonStyle.TabActive)
             {
                 bg = BrandTheme.Accent;
-                border = BrandTheme.Accent;
+                border = Color.FromArgb(70, 255, 160, 175);
                 fg = BrandTheme.Foreground;
-                borderW = 0f;
+                borderW = 1f;
             }
             else if (_style == PillButtonStyle.TabInactive)
             {
-                bg = _hover ? BrandTheme.SecondaryHover : BrandTheme.Surface;
-                border = _hover ? BrandTheme.Border : BrandTheme.BorderSubtle;
+                bg = _hover ? Color.FromArgb(26, 255, 255, 255) : Color.Transparent;
+                border = Color.Transparent;
                 fg = _hover ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+                borderW = 0f;
             }
             else if (_style == PillButtonStyle.OutlineDanger)
             {
-                bg = _pressed ? Color.FromArgb(45, 14, 18) : (_hover ? Color.FromArgb(36, 12, 16) : BrandTheme.Surface);
+                bg = _pressed ? Color.FromArgb(190, 45, 14, 18) : (_hover ? Color.FromArgb(180, 36, 12, 16) : BrandTheme.Surface);
                 border = BrandTheme.Accent;
                 fg = BrandTheme.Foreground;
                 borderW = 1.5f;
             }
             else if (_style == PillButtonStyle.Ghost)
             {
-                bg = _hover ? Color.FromArgb(24, 24, 24) : Color.Transparent;
+                bg = _hover ? Color.FromArgb(28, 255, 255, 255) : Color.Transparent;
                 border = Color.Transparent;
                 fg = _hover ? BrandTheme.Foreground : BrandTheme.MutedForeground;
                 borderW = 0f;
             }
             else
             {
-                bg = _pressed ? Color.FromArgb(24, 24, 24) : (_hover ? BrandTheme.SecondaryHover : BrandTheme.Surface);
-                border = _hover ? BrandTheme.Foreground : BrandTheme.Border;
+                bg = _pressed ? Color.FromArgb(195, 22, 22, 30) : (_hover ? BrandTheme.SecondaryHover : BrandTheme.Surface);
+                border = _hover ? Color.FromArgb(115, 255, 255, 255) : BrandTheme.Border;
                 fg = BrandTheme.Foreground;
             }
 
             RectangleF rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
-            float radius = rect.Height / 2f;
+            float radius = isRoundedBox ? 9f : (rect.Height / 2f);
 
             using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, radius))
             {
@@ -382,10 +434,11 @@ namespace YtDlpSimple
 
             using (SolidBrush tb = new SolidBrush(fg))
             {
-                StringFormat sf = new StringFormat();
+                StringFormat sf = new StringFormat(StringFormatFlags.NoWrap);
                 sf.Alignment = StringAlignment.Center;
                 sf.LineAlignment = StringAlignment.Center;
-                RectangleF textRect = new RectangleF(0, _useDisplayFont ? 0.5f : 0f, Width, Height);
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                RectangleF textRect = new RectangleF(4f, _useDisplayFont ? 0.5f : 0f, Math.Max(4f, Width - 8f), Height);
                 g.DrawString(Text, _customFont, tb, textRect, sf);
             }
         }
@@ -416,7 +469,7 @@ namespace YtDlpSimple
             _inner.BorderStyle = BorderStyle.None;
             _inner.Multiline = multiline;
             _inner.ScrollBars = multiline ? ScrollBars.Vertical : ScrollBars.None;
-            _inner.BackColor = BrandTheme.Surface;
+            _inner.BackColor = BrandTheme.SurfaceSolid;
             _inner.ForeColor = BrandTheme.Foreground;
             _inner.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
             _inner.GotFocus += delegate { _focused = true; Invalidate(); };
@@ -483,7 +536,7 @@ namespace YtDlpSimple
         {
             base.OnEnabledChanged(e);
             _inner.Enabled = Enabled;
-            _inner.BackColor = Enabled ? BrandTheme.Surface : Color.FromArgb(16, 16, 16);
+            _inner.BackColor = Enabled ? BrandTheme.SurfaceSolid : Color.FromArgb(12, 12, 17);
             Invalidate();
         }
 
@@ -491,13 +544,13 @@ namespace YtDlpSimple
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : BrandTheme.Background);
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Color fill = Enabled ? BrandTheme.Surface : Color.FromArgb(16, 16, 16);
+            Color fill = Enabled ? BrandTheme.SurfaceSolid : Color.FromArgb(12, 12, 17);
             Color border = _focused ? BrandTheme.Accent : BrandTheme.Border;
 
-            using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, 6f))
+            using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, 7f))
             using (SolidBrush sb = new SolidBrush(fill))
             using (Pen pen = new Pen(border, _focused ? 1.4f : 1f))
             {
@@ -638,7 +691,7 @@ namespace YtDlpSimple
             _listBox.DrawMode = DrawMode.OwnerDrawFixed;
             _listBox.ItemHeight = itemH;
             _listBox.IntegralHeight = false;
-            _listBox.BackColor = BrandTheme.Surface;
+            _listBox.BackColor = BrandTheme.SurfaceSolid;
             _listBox.ForeColor = BrandTheme.Foreground;
             _listBox.Font = Font;
             _listBox.Size = new Size(popupW - 2, listH);
@@ -656,7 +709,7 @@ namespace YtDlpSimple
                 bool isCurrent = (e.Index == _selectedIndex) && !isSep;
                 bool isHovered = (e.Index == _hoverListIndex) && !isSep;
 
-                Color bg = isSep ? BrandTheme.HeaderBg : (isCurrent ? BrandTheme.Accent : (isHovered ? BrandTheme.SecondaryHover : BrandTheme.Surface));
+                Color bg = isSep ? Color.FromArgb(10, 10, 14) : (isCurrent ? BrandTheme.Accent : (isHovered ? Color.FromArgb(32, 32, 42) : BrandTheme.SurfaceSolid));
                 Color fg = isSep ? BrandTheme.Accent : BrandTheme.Foreground;
 
                 using (SolidBrush sb = new SolidBrush(bg)) e.Graphics.FillRectangle(sb, e.Bounds);
@@ -696,7 +749,7 @@ namespace YtDlpSimple
             };
 
             Panel wrapper = new Panel();
-            wrapper.BackColor = BrandTheme.Border;
+            wrapper.BackColor = Color.FromArgb(52, 52, 64);
             wrapper.Padding = new Padding(1);
             wrapper.Size = new Size(popupW, listH + 2);
             _listBox.Dock = DockStyle.Fill;
@@ -757,14 +810,14 @@ namespace YtDlpSimple
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : BrandTheme.Background);
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Color fill = !Enabled ? Color.FromArgb(16, 16, 16) : (_hover && !_isOpen ? Color.FromArgb(26, 26, 26) : BrandTheme.Surface);
+            Color fill = !Enabled ? Color.FromArgb(150, 12, 12, 17) : (_hover && !_isOpen ? Color.FromArgb(200, 24, 24, 34) : BrandTheme.Surface);
             bool active = (_focused || _isOpen) && Enabled;
-            Color border = active ? BrandTheme.Accent : (_hover && Enabled ? Color.FromArgb(72, 72, 72) : BrandTheme.Border);
+            Color border = active ? BrandTheme.Accent : (_hover && Enabled ? Color.FromArgb(80, 255, 255, 255) : BrandTheme.Border);
 
-            using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, 6f))
+            using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, 7f))
             using (SolidBrush sb = new SolidBrush(fill))
             using (Pen pen = new Pen(border, active ? 1.4f : 1f))
             {
@@ -846,7 +899,7 @@ namespace YtDlpSimple
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : BrandTheme.Background);
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
 
             float boxSize = 15f;
             float boxY = (Height - boxSize) / 2f;
@@ -856,8 +909,8 @@ namespace YtDlpSimple
             Color border = _checked ? BrandTheme.Accent : (_hover ? BrandTheme.Foreground : BrandTheme.Border);
             if (!Enabled)
             {
-                fill = Color.FromArgb(18, 18, 18);
-                border = Color.FromArgb(36, 36, 36);
+                fill = Color.FromArgb(140, 16, 16, 22);
+                border = Color.FromArgb(22, 255, 255, 255);
             }
 
             using (GraphicsPath path = BrandAssets.CreateRoundedRect(boxRect, 4f))
@@ -942,13 +995,13 @@ namespace YtDlpSimple
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BrandTheme.Background);
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
 
             RectangleF rect = new RectangleF(0, 0, Width, Height);
             float r = Height / 2f;
 
             using (GraphicsPath trackPath = BrandAssets.CreateRoundedRect(rect, r))
-            using (SolidBrush bg = new SolidBrush(TrackColor))
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(150, 28, 28, 36)))
             {
                 g.FillPath(bg, trackPath);
                 g.SetClip(trackPath);

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace YtDlpSimple
 {
@@ -62,7 +62,7 @@ namespace YtDlpSimple
         }
     }
 
-    public class MainForm : Form
+    public class MainForm : Form, IBackdropHost
     {
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -72,14 +72,17 @@ namespace YtDlpSimple
 
         private enum ActiveTab { Download, Convert }
 
+        private Bitmap _backdropBitmap;
+
         // Header & Tabs
         private BrandHeader _header;
+        private GlassPanel _segmentedWrap;
         private PillButton _tabDownload;
         private PillButton _tabConvert;
         private PillButton _btnUpdateYtDlp;
 
         // Download tab controls
-        private Panel _panelDownload;
+        private GlassPanel _panelDownload;
         private Label _lblUrl;
         private StyledTextBox _txtUrl;
         private StyledTextBox _txtBatchUrls;
@@ -97,7 +100,7 @@ namespace YtDlpSimple
         private PillButton _btnToggleAdvanced;
 
         // Advanced yt-dlp panel (collapsible)
-        private Panel _panelAdvanced;
+        private GlassPanel _panelAdvanced;
         private StyledTextBox _txtDlTrimStart;
         private StyledTextBox _txtDlTrimEnd;
         private CleanSelectBox _cmbSubtitles;
@@ -113,7 +116,7 @@ namespace YtDlpSimple
         private PillButton _btnOpenFolder;
 
         // Convert tab controls (FFmpeg)
-        private Panel _panelConvert;
+        private GlassPanel _panelConvert;
         private StyledTextBox _txtConvFiles;
         private PillButton _btnPickFiles;
         private PillButton _btnClearFiles;
@@ -171,6 +174,35 @@ namespace YtDlpSimple
             Shown += delegate { CheckToolsOnStartup(); };
         }
 
+        public Bitmap GetBackdropBitmap()
+        {
+            int w = Math.Max(16, ClientSize.Width);
+            int h = Math.Max(16, ClientSize.Height);
+            if (_backdropBitmap == null || _backdropBitmap.Width != w || _backdropBitmap.Height != h)
+            {
+                if (_backdropBitmap != null) _backdropBitmap.Dispose();
+                _backdropBitmap = CrmBackdropRenderer.Render(w, h, false);
+            }
+            return _backdropBitmap;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Bitmap bg = GetBackdropBitmap();
+            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
+            else base.OnPaintBackground(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _backdropBitmap != null)
+            {
+                _backdropBitmap.Dispose();
+                _backdropBitmap = null;
+            }
+            base.Dispose(disposing);
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -178,7 +210,7 @@ namespace YtDlpSimple
             {
                 int useDark = 1;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
-                int captionColor = 0x000A0A0A;
+                int captionColor = 0x000B0808;
                 DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
             }
             catch { }
@@ -191,6 +223,7 @@ namespace YtDlpSimple
 
         private void InitializeUi()
         {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             using (Graphics g = CreateGraphics())
             {
                 _dpiScale = g.DpiX / 96f;
@@ -218,29 +251,41 @@ namespace YtDlpSimple
             _header.Size = new Size(fullW, S(60));
             Controls.Add(_header);
 
-            // Tab navigation bar
-            int navY = S(72);
+            // CRM-style Segmented Tab Bar (.crm-segmented)
+            int navY = S(71);
+            int segPad = S(3);
+            int tab1W = S(142);
+            int tab2W = S(168);
+            int tabH = S(28);
+
+            _segmentedWrap = new GlassPanel();
+            _segmentedWrap.DrawGlassCard = true;
+            _segmentedWrap.CornerRadius = 11f;
+            _segmentedWrap.Location = new Point(margin, navY);
+            _segmentedWrap.Size = new Size(tab1W + tab2W + (segPad * 3), tabH + (segPad * 2));
+
             _tabDownload = new PillButton();
             _tabDownload.Text = "BAIXAR (YT-DLP)";
             _tabDownload.ButtonStyle = PillButtonStyle.TabActive;
-            _tabDownload.Location = new Point(margin, navY);
-            _tabDownload.Size = new Size(S(142), S(30));
+            _tabDownload.Location = new Point(segPad, segPad);
+            _tabDownload.Size = new Size(tab1W, tabH);
             _tabDownload.Click += delegate { SwitchTab(ActiveTab.Download); };
-            Controls.Add(_tabDownload);
+            _segmentedWrap.Controls.Add(_tabDownload);
 
             _tabConvert = new PillButton();
             _tabConvert.Text = "CONVERTER (FFMPEG)";
             _tabConvert.ButtonStyle = PillButtonStyle.TabInactive;
-            _tabConvert.Location = new Point(_tabDownload.Right + gap, navY);
-            _tabConvert.Size = new Size(S(168), S(30));
+            _tabConvert.Location = new Point(segPad + tab1W + segPad, segPad);
+            _tabConvert.Size = new Size(tab2W, tabH);
             _tabConvert.Click += delegate { SwitchTab(ActiveTab.Convert); };
-            Controls.Add(_tabConvert);
+            _segmentedWrap.Controls.Add(_tabConvert);
+            Controls.Add(_segmentedWrap);
 
             _btnUpdateYtDlp = new PillButton();
             _btnUpdateYtDlp.Text = "Atualizar yt-dlp";
             _btnUpdateYtDlp.ButtonStyle = PillButtonStyle.Ghost;
-            _btnUpdateYtDlp.Size = new Size(S(118), S(28));
-            _btnUpdateYtDlp.Location = new Point(margin + contentW - _btnUpdateYtDlp.Width, navY + S(1));
+            _btnUpdateYtDlp.Size = new Size(S(128), S(28));
+            _btnUpdateYtDlp.Location = new Point(margin + contentW - _btnUpdateYtDlp.Width, navY + S(3));
             _btnUpdateYtDlp.Click += delegate { RunYtDlpUpdate(); };
             Controls.Add(_btnUpdateYtDlp);
 
@@ -259,7 +304,7 @@ namespace YtDlpSimple
             _btnToggleLog = new PillButton();
             _btnToggleLog.Text = "Ver detalhes";
             _btnToggleLog.ButtonStyle = PillButtonStyle.Ghost;
-            _btnToggleLog.Size = new Size(S(104), S(24));
+            _btnToggleLog.Size = new Size(S(136), S(26));
             _btnToggleLog.Click += delegate { ToggleLogPanel(); };
             Controls.Add(_btnToggleLog);
 
@@ -267,6 +312,7 @@ namespace YtDlpSimple
             _lblStatus.Text = "Pronto para baixar ou converter.";
             _lblStatus.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
             _lblStatus.ForeColor = BrandTheme.MutedForeground;
+            _lblStatus.BackColor = Color.Transparent;
             _lblStatus.AutoEllipsis = true;
             _lblStatus.Size = new Size(contentW - _btnToggleLog.Width - S(8), S(22));
             Controls.Add(_lblStatus);
@@ -296,9 +342,8 @@ namespace YtDlpSimple
 
         private void BuildDownloadTab(int margin, int contentW, int gap, ToolTip tip)
         {
-            _panelDownload = new Panel();
-            _panelDownload.BackColor = BrandTheme.Background;
-            _panelDownload.Location = new Point(margin, S(114));
+            _panelDownload = new GlassPanel();
+            _panelDownload.Location = new Point(margin, S(118));
             _panelDownload.Width = contentW;
 
             _lblUrl = CreateSectionLabel("LINK DO VÍDEO OU ÁUDIO", 0, 0);
@@ -445,7 +490,7 @@ namespace YtDlpSimple
             _btnToggleAdvanced = new PillButton();
             _btnToggleAdvanced.Text = "Opções avançadas +";
             _btnToggleAdvanced.ButtonStyle = PillButtonStyle.Ghost;
-            _btnToggleAdvanced.Size = new Size(S(148), S(26));
+            _btnToggleAdvanced.Size = new Size(S(168), S(26));
             _btnToggleAdvanced.Click += delegate
             {
                 _advancedExpanded = !_advancedExpanded;
@@ -484,17 +529,11 @@ namespace YtDlpSimple
 
         private void BuildAdvancedPanel(int contentW)
         {
-            _panelAdvanced = new Panel();
-            _panelAdvanced.BackColor = BrandTheme.SurfaceElevated;
+            _panelAdvanced = new GlassPanel();
+            _panelAdvanced.DrawGlassCard = true;
+            _panelAdvanced.CornerRadius = 10f;
             _panelAdvanced.Width = contentW;
             _panelAdvanced.Visible = false;
-            _panelAdvanced.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (Pen p = new Pen(BrandTheme.BorderSubtle, 1f))
-                {
-                    e.Graphics.DrawRectangle(p, 0, 0, _panelAdvanced.Width - 1, _panelAdvanced.Height - 1);
-                }
-            };
 
             int pad = S(12);
             int innerW = contentW - (pad * 2);
@@ -592,9 +631,8 @@ namespace YtDlpSimple
 
         private void BuildConvertTab(int margin, int contentW, int gap, ToolTip tip)
         {
-            _panelConvert = new Panel();
-            _panelConvert.BackColor = BrandTheme.Background;
-            _panelConvert.Location = new Point(margin, S(114));
+            _panelConvert = new GlassPanel();
+            _panelConvert.Location = new Point(margin, S(118));
             _panelConvert.Width = contentW;
             _panelConvert.Visible = false;
 
@@ -881,6 +919,7 @@ namespace YtDlpSimple
             }
 
             ClientSize = new Size(contentW + (margin * 2), fy);
+            Invalidate(true);
         }
 
         private Label CreateSectionLabel(string text, int x, int y)
@@ -889,6 +928,7 @@ namespace YtDlpSimple
             lbl.Text = text;
             lbl.Font = BrandAssets.CreateBodyFont(7.4f, FontStyle.Bold);
             lbl.ForeColor = BrandTheme.MutedForeground;
+            lbl.BackColor = Color.Transparent;
             lbl.AutoSize = true;
             lbl.Location = new Point(x, y);
             return lbl;

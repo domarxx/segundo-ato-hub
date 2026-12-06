@@ -8,29 +8,230 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Windows.Forms;
 using System.Xml;
 
 namespace YtDlpSimple
 {
     static class BrandTheme
     {
-        // Exact Site Segundo Ato palette (src/index.css + logo2ato.svg)
-        public static readonly Color Background = Color.FromArgb(0, 0, 0);
-        public static readonly Color HeaderBg = Color.FromArgb(10, 10, 10);
-        public static readonly Color Surface = Color.FromArgb(20, 20, 20);
-        public static readonly Color SurfaceElevated = Color.FromArgb(14, 14, 14);
-        public static readonly Color Secondary = Color.FromArgb(30, 30, 30);
-        public static readonly Color SecondaryHover = Color.FromArgb(42, 42, 42);
-        public static readonly Color Border = Color.FromArgb(46, 46, 46);
-        public static readonly Color BorderSubtle = Color.FromArgb(32, 32, 32);
+        // Exact Site Segundo Ato /crm palette (CrmGlassBackdrop + index.css)
+        public static readonly Color Background = Color.FromArgb(5, 5, 7);                 // #050507
+        public static readonly Color HeaderBg = Color.FromArgb(170, 8, 8, 11);             // rgba(8,8,11,0.67)
+        public static readonly Color Surface = Color.FromArgb(182, 16, 16, 22);            // glass input/card
+        public static readonly Color SurfaceSolid = Color.FromArgb(16, 16, 22);            // TextBox inner fill
+        public static readonly Color SurfaceElevated = Color.FromArgb(168, 14, 14, 20);    // glass panel
+        public static readonly Color Secondary = Color.FromArgb(175, 24, 24, 32);
+        public static readonly Color SecondaryHover = Color.FromArgb(205, 36, 36, 46);
+        public static readonly Color Border = Color.FromArgb(38, 255, 255, 255);           // rgba(255,255,255,0.15)
+        public static readonly Color BorderSubtle = Color.FromArgb(26, 255, 255, 255);     // rgba(255,255,255,0.10)
+        public static readonly Color TopHighlight = Color.FromArgb(32, 255, 255, 255);     // inset 0 1px 0 rgba(255,255,255,0.12)
         public static readonly Color Foreground = Color.FromArgb(250, 250, 250);
-        public static readonly Color MutedForeground = Color.FromArgb(153, 153, 153);
-        public static readonly Color Accent = Color.FromArgb(225, 29, 59); // #E11D3B
+        public static readonly Color MutedForeground = Color.FromArgb(168, 170, 180);
+        public static readonly Color Accent = Color.FromArgb(225, 29, 59);                 // #E11D3B
         public static readonly Color AccentHover = Color.FromArgb(200, 22, 50);
         public static readonly Color AccentPressed = Color.FromArgb(172, 18, 42);
         public static readonly Color Success = Color.FromArgb(34, 197, 94);
         public static readonly Color ErrorText = Color.FromArgb(255, 92, 114);
-        public static readonly Color LogBg = Color.FromArgb(11, 11, 11);
+        public static readonly Color LogBg = Color.FromArgb(10, 10, 14);
+    }
+
+    interface IBackdropHost
+    {
+        Bitmap GetBackdropBitmap();
+    }
+
+    static class CrmBackdropRenderer
+    {
+        // Renders the exact Site Segundo Ato /crm Raycast-style glass backdrop:
+        // #050507 base + crimson/petrol radial bloom + -34deg fluted glass + radial veil + film grain
+        public static Bitmap Render(int width, int height, bool strongerBloom)
+        {
+            int w = Math.Max(16, width);
+            int h = Math.Max(16, height);
+            Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+                // 1. Base #050507
+                g.Clear(BrandTheme.Background);
+
+                float bloomAlpha = strongerBloom ? 0.92f : 0.72f;
+
+                // 2. Bloom layers (exact coordinates and hues from .crm-backdrop-bloom)
+                DrawRadialBlob(g, w * 0.48f, h * 0.58f, w * 0.64f, h * 0.64f,
+                    Color.FromArgb((int)(148 * bloomAlpha), 190, 14, 42),
+                    Color.FromArgb((int)(66 * bloomAlpha), 128, 10, 30));
+
+                DrawRadialBlob(g, w * 0.56f, h * 0.42f, w * 0.52f, h * 0.56f,
+                    Color.FromArgb((int)(138 * bloomAlpha), 255, 58, 88),
+                    Color.FromArgb((int)(88 * bloomAlpha), 225, 29, 59));
+
+                DrawRadialBlob(g, w * 0.74f, h * 0.48f, w * 0.44f, h * 0.52f,
+                    Color.FromArgb((int)(135 * bloomAlpha), 14, 38, 60),
+                    Color.FromArgb((int)(56 * bloomAlpha), 10, 24, 40));
+
+                DrawRadialBlob(g, w * 0.26f, h * 0.66f, w * 0.38f, h * 0.42f,
+                    Color.FromArgb((int)(82 * bloomAlpha), 160, 18, 42),
+                    Color.FromArgb((int)(28 * bloomAlpha), 110, 10, 28));
+
+                // 3. Fluted glass diagonal ribs (-34 deg, matching .crm-backdrop-flutes)
+                DrawFlutes(g, w, h, strongerBloom ? 0.85f : 0.68f);
+
+                // 4. Radial dark veil for high-contrast readability (.crm-backdrop-veil--dashboard)
+                DrawRadialVeil(g, w, h, strongerBloom);
+            }
+
+            // 5. Subtle monochrome film grain (.crm-backdrop-grain)
+            ApplyFilmGrain(bmp, 7);
+
+            return bmp;
+        }
+
+        private static void DrawRadialBlob(Graphics g, float cx, float cy, float rx, float ry, Color centerCol, Color midCol)
+        {
+            RectangleF rect = new RectangleF(cx - rx, cy - ry, rx * 2f, ry * 2f);
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddEllipse(rect);
+                using (PathGradientBrush pgb = new PathGradientBrush(path))
+                {
+                    pgb.CenterPoint = new PointF(cx, cy);
+                    ColorBlend cb = new ColorBlend(3);
+                    cb.Positions = new float[] { 0.0f, 0.48f, 1.0f };
+                    cb.Colors = new Color[] { Color.FromArgb(0, midCol), midCol, centerCol };
+                    pgb.InterpolationColors = cb;
+                    g.FillPath(pgb, path);
+                }
+            }
+        }
+
+        private static void DrawFlutes(Graphics g, int w, int h, float opacity)
+        {
+            GraphicsState st = g.Save();
+            g.TranslateTransform(w * 0.5f, h * 0.5f);
+            g.RotateTransform(-34f);
+
+            float diag = (float)Math.Sqrt((w * w) + (h * h)) * 1.4f;
+            float stripeW = 46f;
+            float startX = -diag * 0.65f;
+            float endX = diag * 0.65f;
+
+            using (LinearGradientBrush fluteBrush = new LinearGradientBrush(
+                new PointF(0f, 0f), new PointF(stripeW, 0f),
+                Color.FromArgb((int)(145 * opacity), 4, 5, 9),
+                Color.FromArgb((int)(145 * opacity), 4, 5, 9)))
+            {
+                ColorBlend cb = new ColorBlend(5);
+                cb.Positions = new float[] { 0.0f, 0.34f, 0.54f, 0.72f, 1.0f };
+                cb.Colors = new Color[]
+                {
+                    Color.FromArgb((int)(155 * opacity), 4, 5, 9),
+                    Color.FromArgb((int)(24 * opacity), 4, 5, 9),
+                    Color.FromArgb((int)(42 * opacity), 255, 96, 118),
+                    Color.FromArgb((int)(18 * opacity), 255, 255, 255),
+                    Color.FromArgb((int)(155 * opacity), 4, 5, 9)
+                };
+                fluteBrush.InterpolationColors = cb;
+                fluteBrush.WrapMode = WrapMode.Tile;
+
+                g.FillRectangle(fluteBrush, startX, -diag * 0.65f, endX - startX, diag * 1.3f);
+            }
+
+            g.Restore(st);
+        }
+
+        private static void DrawRadialVeil(Graphics g, int w, int h, bool strongerBloom)
+        {
+            float cx = w * 0.5f;
+            float cy = h * 0.40f;
+            float rx = w * 0.85f;
+            float ry = h * 0.82f;
+            RectangleF rect = new RectangleF(cx - rx, cy - ry, rx * 2f, ry * 2f);
+
+            int centerA = strongerBloom ? 36 : 86;
+            int midA = strongerBloom ? 115 : 158;
+            int edgeA = strongerBloom ? 205 : 224;
+
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddEllipse(rect);
+                using (PathGradientBrush pgb = new PathGradientBrush(path))
+                {
+                    pgb.CenterPoint = new PointF(cx, cy);
+                    ColorBlend cb = new ColorBlend(3);
+                    cb.Positions = new float[] { 0.0f, 0.42f, 1.0f };
+                    cb.Colors = new Color[]
+                    {
+                        Color.FromArgb(edgeA, 5, 5, 8),
+                        Color.FromArgb(midA, 5, 5, 8),
+                        Color.FromArgb(centerA, 5, 5, 8)
+                    };
+                    pgb.InterpolationColors = cb;
+                    g.FillRectangle(pgb, 0, 0, w, h);
+                }
+            }
+        }
+
+        private static void ApplyFilmGrain(Bitmap bmp, int amplitude)
+        {
+            try
+            {
+                Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+                System.Drawing.Imaging.BitmapData bd = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                int byteCount = Math.Abs(bd.Stride) * bmp.Height;
+                byte[] pixels = new byte[byteCount];
+                Marshal.Copy(bd.Scan0, pixels, 0, byteCount);
+
+                uint seed = 0x5E60A701u;
+                for (int i = 0; i < byteCount; i += 4)
+                {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    int delta = (int)(seed % (uint)(amplitude * 2 + 1)) - amplitude;
+
+                    int b = pixels[i] + delta;
+                    int g = pixels[i + 1] + delta;
+                    int r = pixels[i + 2] + delta;
+
+                    pixels[i] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                    pixels[i + 1] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                    pixels[i + 2] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                }
+
+                Marshal.Copy(pixels, 0, bd.Scan0, byteCount);
+                bmp.UnlockBits(bd);
+            }
+            catch { }
+        }
+
+        public static void PaintBackdropBehind(Control ctrl, Graphics g)
+        {
+            Form form = ctrl.FindForm();
+            IBackdropHost host = form as IBackdropHost;
+            Bitmap bg = host != null ? host.GetBackdropBitmap() : null;
+            if (bg == null)
+            {
+                g.Clear(BrandTheme.Background);
+                return;
+            }
+
+            Point offset = Point.Empty;
+            Control cur = ctrl;
+            while (cur != null && cur != form)
+            {
+                offset.X += cur.Left;
+                offset.Y += cur.Top;
+                cur = cur.Parent;
+            }
+
+            g.DrawImageUnscaled(bg, -offset.X, -offset.Y);
+        }
     }
 
     static class SvgPathParser
