@@ -170,6 +170,45 @@ namespace YtDlpSimple
         }
     }
 
+    // Crisp native GDI label composited over the CRM backdrop/glass card (zero ClearType RGB fringing)
+    class CrispLabel : Control
+    {
+        public bool WordWrap { get; set; }
+
+        public CrispLabel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = BrandTheme.Background;
+            ForeColor = BrandTheme.MutedForeground;
+            Font = BrandAssets.CreateBodyFont(8.5f, FontStyle.Regular);
+            TabStop = false;
+        }
+
+        public override string Text
+        {
+            get { return base.Text; }
+            set { base.Text = value; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            CrmBackdropRenderer.PaintBackdropBehind(this, e.Graphics);
+            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            if (WordWrap) flags |= TextFormatFlags.WordBreak | TextFormatFlags.Top;
+            else flags |= TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, 0, Width, Height), ForeColor, flags);
+        }
+    }
+
+    enum BadgeKind
+    {
+        Idle,
+        Working,
+        Success,
+        Error
+    }
+
     class BrandHeader : Control
     {
         private bool _fastSpin = false;
@@ -178,6 +217,7 @@ namespace YtDlpSimple
         private Stopwatch _watch;
         private string _badgeText = "PRONTO";
         private Color _badgeDotColor = BrandTheme.MutedForeground;
+        private BadgeKind _badgeKind = BadgeKind.Idle;
         private System.Windows.Forms.Timer _spinTimer;
         private Font _subFont;
         private Font _verFont;
@@ -187,9 +227,9 @@ namespace YtDlpSimple
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = BrandTheme.Background;
-            _subFont = BrandAssets.CreateBodyFont(8.2f, FontStyle.Bold);
-            _verFont = BrandAssets.CreateBodyFont(7.2f, FontStyle.Regular);
-            _badgeFont = BrandAssets.CreateBodyFont(7.2f, FontStyle.Bold);
+            _subFont = BrandAssets.CreateBodyFont(8.6f, FontStyle.Bold);
+            _verFont = BrandAssets.CreateBodyFont(7.8f, FontStyle.Regular);
+            _badgeFont = BrandAssets.CreateBodyFont(7.6f, FontStyle.Bold);
 
             _watch = Stopwatch.StartNew();
             _lastTickMs = _watch.ElapsedMilliseconds;
@@ -214,22 +254,30 @@ namespace YtDlpSimple
             set { _fastSpin = value; Invalidate(); }
         }
 
-        public void SetBadge(string text, Color dotColor)
+        public void SetBadge(string text, Color dotColor, BadgeKind kind)
         {
             _badgeText = text;
             _badgeDotColor = dotColor;
+            _badgeKind = kind;
             Invalidate();
+        }
+
+        public void SetBadge(string text, Color dotColor)
+        {
+            BadgeKind inferred = BadgeKind.Idle;
+            if (dotColor == BrandTheme.Success) inferred = BadgeKind.Success;
+            else if (dotColor == BrandTheme.Accent && _fastSpin) inferred = BadgeKind.Working;
+            else if (dotColor == BrandTheme.Accent) inferred = BadgeKind.Error;
+            SetBadge(text, dotColor, inferred);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
             CrmBackdropRenderer.PaintBackdropBehind(this, g);
 
-            // Translucent CRM glass header (.crm-glass-header)
             using (SolidBrush glass = new SolidBrush(BrandTheme.HeaderBg))
             {
                 g.FillRectangle(glass, 0, 0, Width, Height);
@@ -246,24 +294,23 @@ namespace YtDlpSimple
             float sepX = padX + logoW + 12f * scale;
             using (Pen sepPen = new Pen(BrandTheme.Border, 1.2f))
             {
-                g.DrawLine(sepPen, sepX, centerY - 9f * scale, sepX, centerY + 9f * scale);
+                g.DrawLine(sepPen, sepX, centerY - 10f * scale, sepX, centerY + 10f * scale);
             }
 
-            string titleSub = "YTDLP SIMPLE";
-            SizeF subSize = g.MeasureString(titleSub, _subFont);
-            using (SolidBrush mutedBrush = new SolidBrush(BrandTheme.Foreground))
-            {
-                g.DrawString(titleSub, _subFont, mutedBrush, sepX + 10f * scale, centerY - subSize.Height / 2f - 4f * scale);
-            }
-            using (SolidBrush verBrush = new SolidBrush(BrandTheme.MutedForeground))
-            {
-                g.DrawString("v" + AppInfo.Version, _verFont, verBrush, sepX + 10f * scale, centerY + 2f * scale);
-            }
+            int textX = (int)Math.Round(sepX + 11f * scale);
+            TextRenderer.DrawText(g, "YTDLP SIMPLE", _subFont,
+                new Rectangle(textX, (int)Math.Round(centerY - 15f * scale), (int)(160 * scale), (int)(16 * scale)),
+                BrandTheme.Foreground, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-            SizeF badgeTextSize = g.MeasureString(_badgeText, _badgeFont);
-            float dotSize = 6f;
-            float pillW = badgeTextSize.Width + dotSize + 20f;
-            float pillH = 22f;
+            TextRenderer.DrawText(g, "v" + AppInfo.Version, _verFont,
+                new Rectangle(textX, (int)Math.Round(centerY + 1f * scale), (int)(120 * scale), (int)(15 * scale)),
+                BrandTheme.MutedForeground, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+            // 3-channel status pill (distinct icon shape + text + color, readable in grayscale)
+            Size badgeTextSize = TextRenderer.MeasureText(g, _badgeText, _badgeFont, new Size(200, 30), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            int iconW = 11;
+            int pillW = badgeTextSize.Width + iconW + 24;
+            int pillH = 24;
             RectangleF pillRect = new RectangleF(Width - padX - pillW, centerY - pillH / 2f, pillW, pillH);
 
             using (GraphicsPath pillPath = BrandAssets.CreateRoundedRect(pillRect, pillH / 2f))
@@ -274,19 +321,55 @@ namespace YtDlpSimple
                 g.DrawPath(pillBorder, pillPath);
             }
 
-            using (SolidBrush dotBrush = new SolidBrush(_badgeDotColor))
-            {
-                g.FillEllipse(dotBrush, pillRect.X + 8f, centerY - dotSize / 2f, dotSize, dotSize);
-            }
+            DrawStatusIcon(g, pillRect.X + 9f, centerY, _badgeKind, _badgeDotColor, _angle);
 
-            using (SolidBrush badgeTextBrush = new SolidBrush(BrandTheme.MutedForeground))
-            {
-                g.DrawString(_badgeText, _badgeFont, badgeTextBrush, pillRect.X + 8f + dotSize + 5f, centerY - badgeTextSize.Height / 2f + 0.5f);
-            }
+            TextRenderer.DrawText(g, _badgeText, _badgeFont,
+                new Rectangle((int)(pillRect.X + 10 + iconW + 4), (int)pillRect.Y, badgeTextSize.Width + 6, pillH),
+                _badgeKind == BadgeKind.Idle ? BrandTheme.MutedForeground : BrandTheme.Foreground,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
             using (Pen divider = new Pen(BrandTheme.BorderSubtle, 1f))
             {
                 g.DrawLine(divider, 0, Height - 1, Width, Height - 1);
+            }
+        }
+
+        private static void DrawStatusIcon(Graphics g, float x, float cy, BadgeKind kind, Color col, float angle)
+        {
+            if (kind == BadgeKind.Success)
+            {
+                // Distinct checkmark shape
+                using (Pen p = new Pen(col, 1.7f))
+                {
+                    p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                    g.DrawLines(p, new PointF[] { new PointF(x, cy + 0.5f), new PointF(x + 3.0f, cy + 3.5f), new PointF(x + 8.5f, cy - 3.0f) });
+                }
+            }
+            else if (kind == BadgeKind.Error)
+            {
+                // Distinct exclamation triangle/alert
+                using (Pen p = new Pen(col, 1.5f))
+                {
+                    p.LineJoin = LineJoin.Round;
+                    g.DrawPolygon(p, new PointF[] { new PointF(x + 4.5f, cy - 4.2f), new PointF(x + 9f, cy + 3.8f), new PointF(x, cy + 3.8f) });
+                }
+            }
+            else if (kind == BadgeKind.Working)
+            {
+                // Distinct spinning arc
+                using (Pen p = new Pen(col, 1.7f))
+                {
+                    p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                    g.DrawArc(p, x + 0.5f, cy - 4f, 8f, 8f, angle * 2f, 230f);
+                }
+            }
+            else
+            {
+                // Hollow neutral circle for idle/ready
+                using (Pen p = new Pen(col, 1.4f))
+                {
+                    g.DrawEllipse(p, x + 1f, cy - 3.5f, 7f, 7f);
+                }
             }
         }
 
@@ -560,7 +643,7 @@ namespace YtDlpSimple
                 g.DrawLine(pillHi, pillRect.X + pillRadius, pillRect.Y + 1f, pillRect.Right - pillRadius, pillRect.Y + 1f);
             }
 
-            // Labels + minimalist vector icons (matches Tabela | Matriz in CRM)
+            // Labels + minimalist vector icons (crisp GDI TextRenderer — zero jaggies)
             for (int i = 0; i < _labels.Length; i++)
             {
                 RectangleF seg = GetSegmentRect(i);
@@ -568,22 +651,21 @@ namespace YtDlpSimple
                 bool hovered = (i == _hoverIndex) && !active && Enabled;
                 Color fg = !Enabled
                     ? Color.FromArgb(95, 95, 105)
-                    : (active ? BrandTheme.Foreground : (hovered ? Color.FromArgb(230, 255, 255, 255) : Color.FromArgb(156, 255, 255, 255)));
+                    : (active ? BrandTheme.Foreground : (hovered ? Color.FromArgb(232, 232, 238) : Color.FromArgb(165, 167, 178)));
 
                 Font useFont = active ? _activeFont : _inactiveFont;
-                SizeF textSz = g.MeasureString(_labels[i], useFont);
+                Size textSz = TextRenderer.MeasureText(g, _labels[i], useFont, new Size(200, 30), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 float iconSize = 12f;
-                float iconGap = 6f;
+                float iconGap = 7f;
                 float totalW = iconSize + iconGap + textSz.Width;
                 float startX = seg.X + (seg.Width - totalW) / 2f;
                 float centerY = seg.Y + seg.Height / 2f;
 
                 DrawSegmentIcon(g, i, startX, centerY - iconSize / 2f, iconSize, fg);
 
-                using (SolidBrush tb = new SolidBrush(fg))
-                {
-                    g.DrawString(_labels[i], useFont, tb, startX + iconSize + iconGap, centerY - textSz.Height / 2f + 0.5f);
-                }
+                TextRenderer.DrawText(g, _labels[i], useFont,
+                    new Rectangle((int)Math.Round(startX + iconSize + iconGap), (int)Math.Round(seg.Y), textSz.Width + 4, (int)Math.Round(seg.Height)),
+                    fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
         }
 
@@ -757,14 +839,26 @@ namespace YtDlpSimple
                 }
             }
 
-            using (SolidBrush tb = new SolidBrush(fg))
+            if (_useDisplayFont)
             {
-                StringFormat sf = new StringFormat(StringFormatFlags.NoWrap);
-                sf.Alignment = StringAlignment.Center;
-                sf.LineAlignment = StringAlignment.Center;
-                sf.Trimming = StringTrimming.EllipsisCharacter;
-                RectangleF textRect = new RectangleF(4f, _useDisplayFont ? 0.5f : 0f, Math.Max(4f, Width - 8f), Height);
-                g.DrawString(Text, _customFont, tb, textRect, sf);
+                // Urbanist Black (.ttf PrivateFontCollection) renders cleanest with smooth AntiAlias (no GridFit distortion)
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                using (SolidBrush tb = new SolidBrush(fg))
+                {
+                    StringFormat sf = new StringFormat(StringFormatFlags.NoWrap);
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    sf.Trimming = StringTrimming.EllipsisCharacter;
+                    RectangleF textRect = new RectangleF(6f, 0.5f, Math.Max(4f, Width - 12f), Height);
+                    g.DrawString(Text, _customFont, tb, textRect, sf);
+                }
+            }
+            else
+            {
+                // Native GDI TextRenderer for Segoe UI / Semibold — razor sharp at all sizes
+                Rectangle textRect = new Rectangle(6, 0, Math.Max(4, Width - 12), Height);
+                TextRenderer.DrawText(g, Text, _customFont, textRect, fg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -783,6 +877,7 @@ namespace YtDlpSimple
     {
         private TextBox _inner;
         private bool _focused = false;
+        private bool _hasError = false;
         private string _placeholder = "";
         private bool _multiline = false;
 
@@ -800,13 +895,23 @@ namespace YtDlpSimple
             _inner.ScrollBars = multiline ? ScrollBars.Vertical : ScrollBars.None;
             _inner.BackColor = BrandTheme.SurfaceSolid;
             _inner.ForeColor = BrandTheme.Foreground;
-            _inner.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            _inner.Font = BrandAssets.CreateBodyFont(9.2f, FontStyle.Regular);
             _inner.GotFocus += delegate { _focused = true; Invalidate(); };
             _inner.LostFocus += delegate { _focused = false; Invalidate(); };
-            _inner.TextChanged += delegate { Invalidate(); };
+            _inner.TextChanged += delegate
+            {
+                if (_hasError && !string.IsNullOrWhiteSpace(_inner.Text)) _hasError = false;
+                Invalidate();
+            };
             Controls.Add(_inner);
 
             Click += delegate { _inner.Focus(); };
+        }
+
+        public bool HasError
+        {
+            get { return _hasError; }
+            set { if (_hasError != value) { _hasError = value; Invalidate(); } }
         }
 
         public TextBox Inner { get { return _inner; } }
@@ -877,11 +982,11 @@ namespace YtDlpSimple
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             Color fill = Enabled ? BrandTheme.SurfaceSolid : Color.FromArgb(12, 12, 17);
-            Color border = _focused ? BrandTheme.Accent : BrandTheme.Border;
+            Color border = _hasError ? BrandTheme.ErrorText : (_focused ? BrandTheme.Accent : BrandTheme.Border);
 
             using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, 7f))
             using (SolidBrush sb = new SolidBrush(fill))
-            using (Pen pen = new Pen(border, _focused ? 1.4f : 1f))
+            using (Pen pen = new Pen(border, (_focused || _hasError) ? 1.4f : 1f))
             {
                 g.FillPath(sb, path);
                 g.DrawPath(pen, path);

@@ -17,7 +17,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-ytdlp-simple";
         public const string RepoUrl = "https://github.com/domarxx/segundo-ato-ytdlp-simple";
@@ -869,7 +869,7 @@ namespace YtDlpSimple
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
                 {
                     g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);
@@ -1111,7 +1111,7 @@ namespace YtDlpSimple
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
                 {
                     g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);

@@ -231,6 +231,35 @@ namespace YtDlpSimple
             }
 
             g.DrawImageUnscaled(bg, -offset.X, -offset.Y);
+
+            // If control lives inside a GlassPanel card, also composite the card's dark glass fill behind it
+            Control ancestor = ctrl.Parent;
+            while (ancestor != null && ancestor != form)
+            {
+                GlassPanel gp = ancestor as GlassPanel;
+                if (gp != null && gp.DrawGlassCard)
+                {
+                    Point rel = Point.Empty;
+                    Control p = ctrl;
+                    while (p != null && p != gp)
+                    {
+                        rel.X += p.Left;
+                        rel.Y += p.Top;
+                        p = p.Parent;
+                    }
+                    RectangleF cardRect = new RectangleF(-rel.X, -rel.Y, gp.Width, gp.Height);
+                    using (LinearGradientBrush cardFill = new LinearGradientBrush(
+                        cardRect,
+                        Color.FromArgb(148, 20, 20, 26),
+                        Color.FromArgb(178, 10, 10, 14),
+                        LinearGradientMode.Vertical))
+                    {
+                        g.FillRectangle(cardFill, 0, 0, ctrl.Width, ctrl.Height);
+                    }
+                    break;
+                }
+                ancestor = ancestor.Parent;
+            }
         }
     }
 
@@ -445,6 +474,8 @@ namespace YtDlpSimple
         private static PrivateFontCollection _pfc;
         private static FontFamily _urbanistFamily;
         private static string _bodyFontName = "Segoe UI";
+        private static string _semiBoldFontName = "Segoe UI Semibold";
+        private static bool _hasSemiBold = false;
         private static IntPtr _fontMemPtr = IntPtr.Zero;
 
         private static List<GraphicsPath> _officialLogoWhitePaths = new List<GraphicsPath>();
@@ -461,16 +492,17 @@ namespace YtDlpSimple
             if (_initialized) return;
             _initialized = true;
 
+            // Prefer native TrueType Segoe UI + Segoe UI Semibold (crisp hinting on Windows, avoids .otf CFF GDI+ jaggies)
             try
             {
                 using (InstalledFontCollection ifc = new InstalledFontCollection())
                 {
                     foreach (FontFamily ff in ifc.Families)
                     {
-                        if (string.Equals(ff.Name, "Poppins", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(ff.Name, "Segoe UI Semibold", StringComparison.OrdinalIgnoreCase))
                         {
-                            _bodyFontName = ff.Name;
-                            break;
+                            _hasSemiBold = true;
+                            _semiBoldFontName = ff.Name;
                         }
                     }
                 }
@@ -543,8 +575,19 @@ namespace YtDlpSimple
 
         public static Font CreateBodyFont(float sizePt, FontStyle style)
         {
-            try { return new Font(_bodyFontName, sizePt, style, GraphicsUnit.Point); }
-            catch { return new Font("Segoe UI", sizePt, style, GraphicsUnit.Point); }
+            try
+            {
+                // Avoid synthetic bold thickening on dark UI (per /crm index.css rule)
+                if (style == FontStyle.Bold && _hasSemiBold)
+                {
+                    return new Font(_semiBoldFontName, sizePt, FontStyle.Regular, GraphicsUnit.Point);
+                }
+                return new Font(_bodyFontName, sizePt, style, GraphicsUnit.Point);
+            }
+            catch
+            {
+                return new Font("Segoe UI", sizePt, style, GraphicsUnit.Point);
+            }
         }
 
         public static void DrawOfficialLogo(Graphics g, float x, float y, float height, float markAngleDeg)
