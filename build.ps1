@@ -144,7 +144,7 @@ if (-not ("SegundoAtoIcoGen" -as [type])) {
 }
 [SegundoAtoIcoGen]::Generate($icoFile)
 
-$srcFile = Join-Path $root "src\Program.cs"
+$srcFiles = Get-ChildItem (Join-Path $root "src") -Filter "*.cs" | Select-Object -ExpandProperty FullName
 $outExe = Join-Path $distDir "Segundo Ato YTDLP Simple.exe"
 
 $cscArgs = @(
@@ -171,7 +171,7 @@ if (Test-Path $logoSvgFile) {
     $cscArgs += "/resource:$logoSvgFile,SegundoAto_Negativo_Alt.svg"
 }
 
-$cscArgs += $srcFile
+$cscArgs += $srcFiles
 
 & $csc @cscArgs
 

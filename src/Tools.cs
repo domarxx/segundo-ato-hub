@@ -1,0 +1,841 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+namespace YtDlpSimple
+{
+    static class AppInfo
+    {
+        public const string Name = "Segundo Ato YTDLP Simple";
+        public const string Version = "2.0.0";
+    }
+
+    interface ISeparatorItem
+    {
+        bool IsSeparator { get; }
+    }
+
+    class OptionItem : ISeparatorItem
+    {
+        public string Key;
+        public string Label;
+        public string Value;
+        public bool IsSeparator { get; set; }
+
+        public OptionItem(string key, string label, string value, bool isSeparator)
+        {
+            Key = key;
+            Label = label;
+            Value = value;
+            IsSeparator = isSeparator;
+        }
+
+        public override string ToString() { return Label; }
+    }
+
+    class FormatPreset : ISeparatorItem
+    {
+        public string Key;
+        public string Label;
+        public bool IsAudio;
+        public bool IsSeparator { get; set; }
+        public string ExtraArgs;
+
+        public FormatPreset(string key, string label, bool isAudio, string extraArgs, bool isSeparator)
+        {
+            Key = key;
+            Label = label;
+            IsAudio = isAudio;
+            ExtraArgs = extraArgs;
+            IsSeparator = isSeparator;
+        }
+
+        public override string ToString() { return Label; }
+    }
+
+    class QualityOption : ISeparatorItem
+    {
+        public string Label;
+        public string FormatSelector;
+        public bool IsCustomStream;
+        public bool IsAudioOnly;
+        public bool IsSeparator { get; set; }
+
+        public QualityOption(string label, string selector, bool isCustomStream, bool isAudioOnly, bool isSeparator)
+        {
+            Label = label;
+            FormatSelector = selector;
+            IsCustomStream = isCustomStream;
+            IsAudioOnly = isAudioOnly;
+            IsSeparator = isSeparator;
+        }
+
+        public override string ToString() { return Label; }
+    }
+
+    class ConvertFormatPreset : ISeparatorItem
+    {
+        public string Key;
+        public string Label;
+        public string Extension;
+        public bool IsAudioOnly;
+        public bool IsCopy;
+        public bool IsGif;
+        public bool IsProRes;
+        public bool IsSeparator { get; set; }
+
+        public ConvertFormatPreset(string key, string label, string ext, bool isAudioOnly, bool isCopy, bool isGif, bool isProRes, bool isSeparator)
+        {
+            Key = key;
+            Label = label;
+            Extension = ext;
+            IsAudioOnly = isAudioOnly;
+            IsCopy = isCopy;
+            IsGif = isGif;
+            IsProRes = isProRes;
+            IsSeparator = isSeparator;
+        }
+
+        public override string ToString() { return Label; }
+    }
+
+    class YtDlpJobOptions
+    {
+        public string Url;
+        public string Folder;
+        public FormatPreset Preset;
+        public QualityOption Quality;
+        public bool AllowPlaylist;
+        public string TrimStart;
+        public string TrimEnd;
+        public string SubtitlesKey;
+        public string CookiesBrowser;
+        public string SponsorBlockKey;
+        public bool EmbedThumbMeta;
+        public bool SplitChapters;
+        public string RateLimit;
+        public string ProxyUrl;
+        public string OutputTemplate;
+    }
+
+    class FfmpegJobOptions
+    {
+        public string InputFile;
+        public string OutputFile;
+        public ConvertFormatPreset Format;
+        public string QualityKey;   // high, balanced, compact, copy
+        public string ResolutionKey; // orig, 2160, 1080, 720, 480, vertical
+        public string FpsKey;       // orig, 60, 30, 24
+        public string TrimStart;
+        public string TrimEnd;
+        public string AudioModeKey; // keep, loudnorm, mute
+        public string RotationKey;  // none, cw90, ccw90, rot180
+    }
+
+    static class ToolManager
+    {
+        public const string YtDlpRepoUrl = "https://github.com/yt-dlp/yt-dlp";
+        public const string YtDlpDownloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+        public const string FfmpegRepoUrl = "https://github.com/yt-dlp/FFmpeg-Builds";
+        public const string FfmpegDownloadUrl = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl-shared.zip";
+
+        public static string AppDataDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTDlpSimple"); }
+        }
+
+        public static string LocalBinDir
+        {
+            get { return Path.Combine(AppDataDir, "bin"); }
+        }
+
+        public static string PortableBinDir
+        {
+            get
+            {
+                try { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin"); }
+                catch { return ""; }
+            }
+        }
+
+        public static string ResolveToolPath(string exeName)
+        {
+            if (!string.IsNullOrEmpty(PortableBinDir))
+            {
+                string portable = Path.Combine(PortableBinDir, exeName);
+                if (File.Exists(portable)) return portable;
+            }
+
+            string local = Path.Combine(LocalBinDir, exeName);
+            if (File.Exists(local)) return local;
+
+            string fromPath = FindInPath(exeName);
+            if (!string.IsNullOrEmpty(fromPath)) return fromPath;
+
+            return null;
+        }
+
+        public static string GetYtDlpPath() { return ResolveToolPath("yt-dlp.exe"); }
+        public static string GetFfmpegPath() { return ResolveToolPath("ffmpeg.exe"); }
+        public static string GetFfprobePath() { return ResolveToolPath("ffprobe.exe"); }
+
+        public static string GetLocalFfmpegDirIfNeeded()
+        {
+            if (!string.IsNullOrEmpty(PortableBinDir) && File.Exists(Path.Combine(PortableBinDir, "ffmpeg.exe"))) return PortableBinDir;
+            if (File.Exists(Path.Combine(LocalBinDir, "ffmpeg.exe"))) return LocalBinDir;
+            return null;
+        }
+
+        private static string FindInPath(string exeName)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("where", exeName);
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(3000);
+                    if (p.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))
+                    {
+                        string[] lines = output.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (lines.Length > 0 && File.Exists(lines[0].Trim())) return lines[0].Trim();
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static double ProbeDurationSeconds(string inputFile)
+        {
+            string ffprobe = GetFfprobePath();
+            if (string.IsNullOrEmpty(ffprobe)) return 0;
+
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(ffprobe,
+                    "-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 " + QuoteArg(inputFile));
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string outStr = p.StandardOutput.ReadToEnd().Trim();
+                    p.WaitForExit(5000);
+                    double dur;
+                    if (double.TryParse(outStr, NumberStyles.Any, CultureInfo.InvariantCulture, out dur) && dur > 0)
+                    {
+                        return dur;
+                    }
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        public static double ParseTimecodeSeconds(string tc)
+        {
+            if (string.IsNullOrWhiteSpace(tc)) return -1;
+            string s = tc.Trim();
+            string[] parts = s.Split(':');
+            try
+            {
+                if (parts.Length == 1)
+                {
+                    double sec;
+                    if (double.TryParse(parts[0], NumberStyles.Any, CultureInfo.InvariantCulture, out sec) && sec >= 0) return sec;
+                }
+                else if (parts.Length == 2)
+                {
+                    double m = double.Parse(parts[0], CultureInfo.InvariantCulture);
+                    double sec = double.Parse(parts[1], CultureInfo.InvariantCulture);
+                    return (m * 60.0) + sec;
+                }
+                else if (parts.Length == 3)
+                {
+                    double h = double.Parse(parts[0], CultureInfo.InvariantCulture);
+                    double m = double.Parse(parts[1], CultureInfo.InvariantCulture);
+                    double sec = double.Parse(parts[2], CultureInfo.InvariantCulture);
+                    return (h * 3600.0) + (m * 60.0) + sec;
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        public static string BuildYtDlpArguments(YtDlpJobOptions o)
+        {
+            List<string> args = new List<string>();
+            args.Add("--newline");
+            args.Add("--progress");
+            args.Add(o.AllowPlaylist ? "--yes-playlist" : "--no-playlist");
+
+            string localFfmpegDir = GetLocalFfmpegDirIfNeeded();
+            if (!string.IsNullOrEmpty(localFfmpegDir))
+            {
+                args.Add("--ffmpeg-location");
+                args.Add(QuoteArg(localFfmpegDir));
+            }
+
+            string tpl = string.IsNullOrWhiteSpace(o.OutputTemplate) ? "%(title)s.%(ext)s" : o.OutputTemplate.Trim();
+            string outputTemplate = Path.Combine(o.Folder, tpl);
+            args.Add("-o");
+            args.Add(QuoteArg(outputTemplate));
+
+            if (o.Quality != null && !o.Quality.IsSeparator && !string.IsNullOrEmpty(o.Quality.FormatSelector))
+            {
+                if (o.Preset != null && o.Preset.IsAudio && !o.Quality.IsCustomStream)
+                {
+                    // Ignore video-height preset when extracting audio
+                }
+                else
+                {
+                    args.Add("-f");
+                    args.Add(QuoteArg(o.Quality.FormatSelector));
+                }
+            }
+
+            if (o.Preset != null && !o.Preset.IsSeparator && !string.IsNullOrEmpty(o.Preset.ExtraArgs))
+            {
+                bool skipVideoFlagsForAudioStream = (o.Quality != null && o.Quality.IsCustomStream && o.Quality.IsAudioOnly && !o.Preset.IsAudio);
+                if (!skipVideoFlagsForAudioStream)
+                {
+                    string extra = o.Preset.ExtraArgs;
+                    if (o.Quality != null && o.Quality.IsCustomStream && o.Preset.Key == "video_mp4_compat")
+                    {
+                        extra = "--merge-output-format mp4 --remux-video mp4";
+                    }
+                    args.Add(extra);
+                }
+            }
+
+            // Section / Trim (--download-sections)
+            string start = (o.TrimStart ?? "").Trim();
+            string end = (o.TrimEnd ?? "").Trim();
+            if (!string.IsNullOrEmpty(start) || !string.IsNullOrEmpty(end))
+            {
+                string sVal = string.IsNullOrEmpty(start) ? "00:00" : start;
+                string eVal = string.IsNullOrEmpty(end) ? "inf" : end;
+                args.Add("--download-sections");
+                args.Add(QuoteArg("*" + sVal + "-" + eVal));
+                args.Add("--force-keyframes-at-cuts");
+            }
+
+            // Subtitles
+            if (!string.IsNullOrEmpty(o.SubtitlesKey) && o.SubtitlesKey != "none")
+            {
+                if (o.SubtitlesKey == "embed")
+                {
+                    args.Add("--write-subs --embed-subs --sub-langs \"pt.*,en.*\"");
+                }
+                else if (o.SubtitlesKey == "srt")
+                {
+                    args.Add("--write-subs --convert-subs srt --sub-langs \"pt.*,en.*\"");
+                }
+                else if (o.SubtitlesKey == "embed_auto")
+                {
+                    args.Add("--write-subs --write-auto-subs --embed-subs --sub-langs \"pt.*,en.*\"");
+                }
+                else if (o.SubtitlesKey == "srt_auto")
+                {
+                    args.Add("--write-subs --write-auto-subs --convert-subs srt --sub-langs \"pt.*,en.*\"");
+                }
+            }
+
+            // Cookies from browser
+            if (!string.IsNullOrEmpty(o.CookiesBrowser) && o.CookiesBrowser != "none")
+            {
+                args.Add("--cookies-from-browser");
+                args.Add(o.CookiesBrowser);
+            }
+
+            // SponsorBlock
+            if (o.SponsorBlockKey == "sponsor")
+            {
+                args.Add("--sponsorblock-remove sponsor");
+            }
+            else if (o.SponsorBlockKey == "all")
+            {
+                args.Add("--sponsorblock-remove all");
+            }
+
+            // Metadata / Thumbnail
+            if (o.EmbedThumbMeta)
+            {
+                args.Add("--embed-metadata --embed-thumbnail");
+            }
+
+            // Split chapters
+            if (o.SplitChapters)
+            {
+                args.Add("--split-chapters");
+            }
+
+            // Rate limit
+            if (!string.IsNullOrWhiteSpace(o.RateLimit))
+            {
+                args.Add("-r");
+                args.Add(QuoteArg(o.RateLimit.Trim()));
+            }
+
+            // Proxy
+            if (!string.IsNullOrWhiteSpace(o.ProxyUrl))
+            {
+                args.Add("--proxy");
+                args.Add(QuoteArg(o.ProxyUrl.Trim()));
+            }
+
+            args.Add(QuoteArg(o.Url));
+            return string.Join(" ", args.ToArray());
+        }
+
+        public static string BuildFfmpegArguments(FfmpegJobOptions o)
+        {
+            List<string> args = new List<string>();
+            args.Add("-y");
+            args.Add("-hide_banner");
+            args.Add("-loglevel error");
+            args.Add("-progress pipe:1");
+            args.Add("-nostats");
+
+            string start = (o.TrimStart ?? "").Trim();
+            string end = (o.TrimEnd ?? "").Trim();
+
+            // Place -ss before -i for fast seek when possible
+            if (!string.IsNullOrEmpty(start))
+            {
+                args.Add("-ss");
+                args.Add(QuoteArg(start));
+            }
+            if (!string.IsNullOrEmpty(end))
+            {
+                args.Add("-to");
+                args.Add(QuoteArg(end));
+            }
+
+            args.Add("-i");
+            args.Add(QuoteArg(o.InputFile));
+
+            ConvertFormatPreset fmt = o.Format;
+            bool isAudio = fmt.IsAudioOnly;
+            bool isCopy = fmt.IsCopy || o.QualityKey == "copy";
+
+            if (isAudio)
+            {
+                args.Add("-vn");
+                if (o.AudioModeKey == "loudnorm")
+                {
+                    args.Add("-af loudnorm");
+                }
+
+                switch (fmt.Key)
+                {
+                    case "a_mp3":
+                        args.Add("-c:a libmp3lame -b:a 320k");
+                        break;
+                    case "a_wav":
+                        args.Add("-c:a pcm_s16le");
+                        break;
+                    case "a_flac":
+                        args.Add("-c:a flac");
+                        break;
+                    case "a_m4a":
+                        args.Add("-c:a aac -b:a 256k");
+                        break;
+                    case "a_opus":
+                        args.Add("-c:a libopus -b:a 192k");
+                        break;
+                    case "a_ogg":
+                        args.Add("-c:a libvorbis -q:a 6");
+                        break;
+                    default:
+                        args.Add("-c:a aac -b:a 192k");
+                        break;
+                }
+            }
+            else if (fmt.IsGif)
+            {
+                List<string> vf = new List<string>();
+                string rot = GetRotationFilter(o.RotationKey);
+                if (!string.IsNullOrEmpty(rot)) vf.Add(rot);
+
+                string fpsVal = (o.FpsKey == "orig" || string.IsNullOrEmpty(o.FpsKey)) ? "15" : o.FpsKey;
+                vf.Add("fps=" + fpsVal);
+
+                string scaleFilter = GetScaleFilter(o.ResolutionKey, true);
+                vf.Add(string.IsNullOrEmpty(scaleFilter) ? "scale=640:-1:flags=lanczos" : (scaleFilter + ":flags=lanczos"));
+
+                string chain = string.Join(",", vf.ToArray());
+                args.Add("-vf");
+                args.Add(QuoteArg(chain + ",split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"));
+                args.Add("-loop 0");
+            }
+            else
+            {
+                // Video filters
+                List<string> vf = new List<string>();
+                string rot = GetRotationFilter(o.RotationKey);
+                if (!string.IsNullOrEmpty(rot)) vf.Add(rot);
+
+                string scale = GetScaleFilter(o.ResolutionKey, false);
+                if (!string.IsNullOrEmpty(scale)) vf.Add(scale);
+
+                bool hasVideoFilters = vf.Count > 0 || (!string.IsNullOrEmpty(o.FpsKey) && o.FpsKey != "orig");
+
+                if (isCopy && !hasVideoFilters)
+                {
+                    args.Add("-c:v copy");
+                }
+                else
+                {
+                    if (vf.Count > 0)
+                    {
+                        args.Add("-vf");
+                        args.Add(QuoteArg(string.Join(",", vf.ToArray())));
+                    }
+                    if (!string.IsNullOrEmpty(o.FpsKey) && o.FpsKey != "orig")
+                    {
+                        args.Add("-r");
+                        args.Add(o.FpsKey);
+                    }
+
+                    string crf = o.QualityKey == "high" ? "18" : (o.QualityKey == "compact" ? "28" : "23");
+
+                    if (fmt.IsProRes)
+                    {
+                        args.Add("-c:v prores_ks -profile:v 2 -pix_fmt yuv422p10le");
+                    }
+                    else if (fmt.Key == "v_mp4_hevc")
+                    {
+                        args.Add("-c:v libx265 -preset medium -crf " + crf + " -tag:v hvc1 -pix_fmt yuv420p");
+                    }
+                    else if (fmt.Key == "v_webm")
+                    {
+                        string vp9Crf = o.QualityKey == "high" ? "24" : (o.QualityKey == "compact" ? "36" : "31");
+                        args.Add("-c:v libvpx-vp9 -crf " + vp9Crf + " -b:v 0 -row-mt 1");
+                    }
+                    else if (fmt.Key == "v_avi")
+                    {
+                        args.Add("-c:v mpeg4 -q:v 4");
+                    }
+                    else
+                    {
+                        // H.264 universal (MP4, MKV, MOV)
+                        args.Add("-c:v libx264 -preset medium -crf " + crf + " -pix_fmt yuv420p");
+                    }
+                }
+
+                // Audio stream handling
+                if (o.AudioModeKey == "mute")
+                {
+                    args.Add("-an");
+                }
+                else if (isCopy && o.AudioModeKey != "loudnorm")
+                {
+                    args.Add("-c:a copy");
+                }
+                else
+                {
+                    if (o.AudioModeKey == "loudnorm")
+                    {
+                        args.Add("-af loudnorm");
+                    }
+                    if (fmt.IsProRes)
+                    {
+                        args.Add("-c:a pcm_s16le");
+                    }
+                    else if (fmt.Key == "v_webm")
+                    {
+                        args.Add("-c:a libopus -b:a 160k");
+                    }
+                    else
+                    {
+                        args.Add("-c:a aac -b:a 192k");
+                    }
+                }
+
+                if (fmt.Extension == "mp4" || fmt.Extension == "mov")
+                {
+                    args.Add("-movflags +faststart");
+                }
+            }
+
+            args.Add(QuoteArg(o.OutputFile));
+            return string.Join(" ", args.ToArray());
+        }
+
+        private static string GetRotationFilter(string key)
+        {
+            if (key == "cw90") return "transpose=1";
+            if (key == "ccw90") return "transpose=2";
+            if (key == "rot180") return "transpose=1,transpose=1";
+            return "";
+        }
+
+        private static string GetScaleFilter(string key, bool isGif)
+        {
+            if (key == "2160") return "scale=-2:2160";
+            if (key == "1080") return "scale=-2:1080";
+            if (key == "720") return "scale=-2:720";
+            if (key == "480") return "scale=-2:480";
+            if (key == "vertical")
+            {
+                return isGif
+                    ? "scale=540:960:force_original_aspect_ratio=decrease,pad=540:960:(ow-iw)/2:(oh-ih)/2:black"
+                    : "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black";
+            }
+            return "";
+        }
+
+        public static string BuildUniqueOutputPath(string inputFile, string outputDir, string ext)
+        {
+            string baseName = Path.GetFileNameWithoutExtension(inputFile);
+            string candidate = Path.Combine(outputDir, baseName + "." + ext);
+            if (!string.Equals(Path.GetFullPath(candidate), Path.GetFullPath(inputFile), StringComparison.OrdinalIgnoreCase) && !File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            string conv = Path.Combine(outputDir, baseName + "_conv." + ext);
+            if (!File.Exists(conv)) return conv;
+
+            for (int n = 2; n < 9999; n++)
+            {
+                string numbered = Path.Combine(outputDir, baseName + "_conv_" + n + "." + ext);
+                if (!File.Exists(numbered)) return numbered;
+            }
+            return Path.Combine(outputDir, baseName + "_" + DateTime.Now.Ticks + "." + ext);
+        }
+
+        public static string QuoteArg(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "\"\"";
+            return "\"" + value.Replace("\"", "\\\"") + "\"";
+        }
+    }
+
+    class DependencyPromptForm : Form
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_CAPTION_COLOR = 35;
+
+        public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, string targetDir)
+        {
+            SuspendLayout();
+            Text = AppInfo.Name + " · Componentes necessários";
+            Icon = BrandAssets.CreateWindowIcon();
+            BackColor = BrandTheme.Background;
+            ForeColor = BrandTheme.Foreground;
+            Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
+            };
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
+            int margin = 24;
+            int contentW = 472;
+            int fullW = contentW + (margin * 2);
+
+            Panel topBar = new Panel();
+            topBar.Location = new Point(0, 0);
+            topBar.Size = new Size(fullW, 56);
+            topBar.BackColor = BrandTheme.HeaderBg;
+            topBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                float cy = topBar.Height / 2f;
+                BrandAssets.DrawSegundoAtoMark(g, margin + 11f, cy, 22f, 0f, BrandTheme.Accent);
+                using (Font f = BrandAssets.CreateDisplayFont(11f))
+                using (SolidBrush br = new SolidBrush(BrandTheme.Foreground))
+                {
+                    SizeF sz = g.MeasureString("MOTOR YT-DLP NECESSÁRIO", f);
+                    g.DrawString("MOTOR YT-DLP NECESSÁRIO", f, br, margin + 30f, cy - sz.Height / 2f + 1f);
+                }
+                using (Pen div = new Pen(BrandTheme.BorderSubtle, 1f))
+                {
+                    g.DrawLine(div, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
+                }
+            };
+            Controls.Add(topBar);
+
+            int y = 72;
+
+            Label lblIntro = new Label();
+            lblIntro.Text = "Este aplicativo é apenas uma interface gráfica. O motor responsável pelos downloads por trás dele é o projeto open-source yt-dlp, com apoio do FFmpeg para juntar vídeo+áudio e converter formatos.";
+            lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            lblIntro.ForeColor = BrandTheme.Foreground;
+            lblIntro.Location = new Point(margin, y);
+            lblIntro.Size = new Size(contentW, 58);
+            Controls.Add(lblIntro);
+
+            y += 66;
+
+            Panel card = new Panel();
+            card.Location = new Point(margin, y);
+            card.BackColor = BrandTheme.Surface;
+            card.Padding = new Padding(14, 12, 14, 12);
+
+            int cyCard = 12;
+            Label lblCardTitle = new Label();
+            lblCardTitle.Text = "O QUE SERÁ BAIXADO AUTOMATICAMENTE:";
+            lblCardTitle.Font = BrandAssets.CreateBodyFont(7.6f, FontStyle.Bold);
+            lblCardTitle.ForeColor = BrandTheme.Accent;
+            lblCardTitle.AutoSize = true;
+            lblCardTitle.Location = new Point(14, cyCard);
+            card.Controls.Add(lblCardTitle);
+            cyCard += 22;
+
+            if (missingYtDlp)
+            {
+                Label l1 = new Label();
+                l1.Text = "• yt-dlp.exe (~23 MB) — motor principal de download";
+                l1.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
+                l1.ForeColor = BrandTheme.Foreground;
+                l1.AutoSize = true;
+                l1.Location = new Point(14, cyCard);
+                card.Controls.Add(l1);
+                cyCard += 22;
+            }
+
+            if (missingFfmpeg)
+            {
+                Label l2 = new Label();
+                l2.Text = "• FFmpeg (~88 MB) — conversão de arquivos e junção de vídeo+áudio";
+                l2.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
+                l2.ForeColor = BrandTheme.Foreground;
+                l2.AutoSize = true;
+                l2.Location = new Point(14, cyCard);
+                card.Controls.Add(l2);
+                cyCard += 22;
+            }
+
+            cyCard += 4;
+            Label lblDest = new Label();
+            lblDest.Text = "Salvo apenas em: " + targetDir + "\nNada é instalado no Windows nem alterado no sistema.";
+            lblDest.Font = BrandAssets.CreateBodyFont(8.0f, FontStyle.Regular);
+            lblDest.ForeColor = BrandTheme.MutedForeground;
+            lblDest.Location = new Point(14, cyCard);
+            lblDest.Size = new Size(contentW - 28, 34);
+            card.Controls.Add(lblDest);
+            cyCard += 42;
+
+            card.Size = new Size(contentW, cyCard);
+            card.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(BrandTheme.Border, 1f))
+                {
+                    e.Graphics.DrawRectangle(p, 0, 0, card.Width - 1, card.Height - 1);
+                }
+            };
+            Controls.Add(card);
+
+            y += card.Height + 16;
+
+            Label lblLinksTitle = new Label();
+            lblLinksTitle.Text = "REPOSITÓRIOS OFICIAIS NO GITHUB (CONFIRA ANTES DE INSTALAR):";
+            lblLinksTitle.Font = BrandAssets.CreateBodyFont(7.5f, FontStyle.Bold);
+            lblLinksTitle.ForeColor = BrandTheme.MutedForeground;
+            lblLinksTitle.AutoSize = true;
+            lblLinksTitle.Location = new Point(margin, y);
+            Controls.Add(lblLinksTitle);
+            y += 20;
+
+            Controls.Add(CreateGithubLink("yt-dlp  →  " + ToolManager.YtDlpRepoUrl, ToolManager.YtDlpRepoUrl, margin, y));
+            y += 22;
+
+            if (missingFfmpeg)
+            {
+                Controls.Add(CreateGithubLink("FFmpeg  →  " + ToolManager.FfmpegRepoUrl, ToolManager.FfmpegRepoUrl, margin, y));
+                y += 24;
+            }
+            else
+            {
+                y += 6;
+            }
+
+            y += 10;
+
+            int gap = 10;
+            int cancelW = 132;
+            int okW = contentW - cancelW - gap;
+
+            PillButton btnOk = new PillButton();
+            btnOk.Text = "OK, BAIXAR AGORA";
+            btnOk.ButtonStyle = PillButtonStyle.Accent;
+            btnOk.UseDisplayFont = true;
+            btnOk.Location = new Point(margin, y);
+            btnOk.Size = new Size(okW, 42);
+            btnOk.Click += delegate { DialogResult = DialogResult.OK; Close(); };
+            Controls.Add(btnOk);
+
+            PillButton btnCancel = new PillButton();
+            btnCancel.Text = "Desistir";
+            btnCancel.ButtonStyle = PillButtonStyle.Secondary;
+            btnCancel.Location = new Point(margin + okW + gap, y);
+            btnCancel.Size = new Size(cancelW, 42);
+            btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(btnCancel);
+
+            ClientSize = new Size(fullW, y + 42 + 22);
+            ResumeLayout(true);
+            PerformAutoScale();
+        }
+
+        private static LinkLabel CreateGithubLink(string text, string url, int x, int y)
+        {
+            LinkLabel lnk = new LinkLabel();
+            lnk.Text = text;
+            lnk.Font = BrandAssets.CreateBodyFont(8.5f, FontStyle.Regular);
+            lnk.LinkColor = BrandTheme.Accent;
+            lnk.ActiveLinkColor = BrandTheme.Foreground;
+            lnk.VisitedLinkColor = BrandTheme.Accent;
+            lnk.BackColor = BrandTheme.Background;
+            lnk.AutoSize = true;
+            lnk.Location = new Point(x, y);
+            lnk.LinkClicked += delegate
+            {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            };
+            return lnk;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int useDark = 1;
+                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
+                int captionColor = 0x000A0A0A;
+                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+            }
+            catch { }
+        }
+    }
+}

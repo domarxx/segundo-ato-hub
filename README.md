@@ -1,14 +1,35 @@
 # Segundo Ato YTDLP Simple
 
-Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, construída sobre o [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, reunindo o motor **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads) e o **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) em um único executável portátil (~165 KB).
 
 ## Recursos
-- **Simples e direto:** cole o link, escolha a pasta, selecione o formato e clique em **BAIXAR**.
+
+### Aba BAIXAR (`yt-dlp`)
+- **Fluxo direto:** cole o link, escolha a pasta, selecione o formato e clique em **BAIXAR**.
 - **Todos os formatos do `yt-dlp`:**
   - **Vídeo:** MP4 (compatível H.264/AAC), Melhor original, MP4 (original), MKV, WEBM, MOV, AVI, FLV e GIF.
   - **Áudio:** MP3, M4A, WAV, FLAC, OPUS, AAC, OGG/Vorbis, ALAC e Áudio original.
 - **Qualidade e streams do link:** presets rápidos (4K, 2K, 1080p, 720p, 480p, 360p) ou clique em **Formatos** para listar e escolher qualquer stream específico oferecido pelo `yt-dlp`.
-- **Auto-setup transparente:** executável portátil único (~131 KB). Em PCs sem `yt-dlp` ou `FFmpeg`, exibe um aviso claro com links para os repositórios oficiais no GitHub e baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` somente após confirmação do usuário.
+- **Fila / Lote:** botão **Lote** para colar vários links (1 por linha) e baixar em sequência.
+- **Opções avançadas (recolhível):**
+  - Cortar trecho específico (`--download-sections` — início/fim)
+  - Legendas (`--write-subs`, `--embed-subs`, `.srt` e automáticas em PT/EN)
+  - Cookies do navegador (`--cookies-from-browser`: Chrome, Edge, Firefox, Brave, Opera, Vivaldi)
+  - SponsorBlock (`--sponsorblock-remove`)
+  - Embutir capa e metadados (`--embed-thumbnail --embed-metadata`)
+  - Dividir vídeo por capítulos (`--split-chapters`)
+  - Limite de velocidade (`-r`), Proxy (`--proxy`) e padrão personalizado de nome (`-o`)
+- **Atualizar `yt-dlp`:** botão de 1 clique (`yt-dlp -U`).
+
+### Aba CONVERTER (`FFmpeg`)
+- **Arraste e solte (Drag & Drop)** ou selecione 1 ou vários arquivos em fila.
+- **Formatos de vídeo:** MP4 (H.264/AAC universal), MP4 (H.265/HEVC compacto), MP4 Remux instantâneo (sem recodificar), **MOV ProRes 422** (edição DaVinci Resolve/Premiere), MKV, WEBM (VP9), AVI e **GIF animado** (com paleta otimizada).
+- **Extração e conversão de áudio:** MP3 (320k), WAV (PCM 16-bit), FLAC (Lossless), M4A (AAC 256k), OPUS e OGG.
+- **Ajustes rápidos:** qualidade/compressão (CRF 18 / 23 / 28 / Copy), resolução (4K, 1080p, 720p, 480p, **Vertical 1080x1920 Reels/Shorts**), FPS (60/30/24), rotação (90°/180°), corte de trecho (início/fim) e áudio (manter, normalizar `loudnorm` ou mudo).
+- **Progresso real** via `ffprobe` + `-progress pipe:1`, sem nunca sobrescrever o arquivo original.
+
+### Auto-setup transparente
+Em PCs sem `yt-dlp` ou `FFmpeg`, o app exibe um aviso claro explicando que o motor por trás da interface é o `yt-dlp`/`FFmpeg`, mostra os links oficiais no GitHub para conferência e só baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` após confirmação do usuário.
 
 ## Como usar
 Baixe e execute [`dist/Segundo Ato YTDLP Simple.exe`](dist/Segundo%20Ato%20YTDLP%20Simple.exe) no Windows 10/11.
@@ -20,9 +41,10 @@ Não precisa instalar Visual Studio, .NET SDK, Node ou Python — usa o compilad
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
 ```
 
-O executável é gerado em `dist\Segundo Ato YTDLP Simple.exe`.
+## Versionamento
+Segue **Semantic Versioning (SemVer)** — versão atual: **`2.0.0`** (ver `VERSION`).
 
 ## Créditos
 - Motor de download: [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp)
-- Conversão e muxing: [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds)
+- Conversão e processamento: [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds)
 - Identidade visual: **Segundo Ato**
