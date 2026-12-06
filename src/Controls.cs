@@ -465,24 +465,25 @@ namespace YtDlpSimple
                 _pillWidth = target.Width;
                 _hasLayout = true;
                 Invalidate();
-            }
-            else
-            {
-                // Stage 1: Stretch from current visual pill edge to target edge (interruptible)
-                _startLeft = _pillLeft;
-                _startWidth = _pillWidth;
-                _targetLeft = target.X;
-                _targetWidth = target.Width;
-                _stretchLeft = Math.Min(_startLeft, _targetLeft);
-                float stretchRight = Math.Max(_startLeft + _startWidth, _targetLeft + _targetWidth);
-                _stretchWidth = Math.Max(_targetWidth, stretchRight - _stretchLeft);
-
-                _animPhase = 1;
-                _phaseStartMs = _watch.ElapsedMilliseconds;
-                _animTimer.Start();
+                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+                return;
             }
 
+            // Switch tab content first (instant ~2ms), then start elastic pill clock at t=0 for silky 60fps
             if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+
+            _startLeft = _pillLeft;
+            _startWidth = _pillWidth;
+            _targetLeft = target.X;
+            _targetWidth = target.Width;
+            _stretchLeft = Math.Min(_startLeft, _targetLeft);
+            float stretchRight = Math.Max(_startLeft + _startWidth, _targetLeft + _targetWidth);
+            _stretchWidth = Math.Max(_targetWidth, stretchRight - _stretchLeft);
+
+            _animPhase = 1;
+            _phaseStartMs = _watch.ElapsedMilliseconds;
+            _animTimer.Start();
+            Invalidate();
         }
 
         private void OnAnimTick(object sender, EventArgs e)

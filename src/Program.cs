@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.4.1.0")]
+[assembly: AssemblyFileVersion("2.4.1.0")]
 
 namespace YtDlpSimple
 {
@@ -87,14 +87,6 @@ namespace YtDlpSimple
         private enum ActiveTab { Download, Convert }
 
         private Bitmap _backdropBitmap;
-
-        // Smooth drawer height animation (--ease-drawer)
-        private System.Windows.Forms.Timer _heightAnimTimer;
-        private readonly Stopwatch _heightWatch = Stopwatch.StartNew();
-        private long _heightAnimStartMs = 0;
-        private int _heightAnimFrom = 0;
-        private int _heightAnimTo = 0;
-        private bool _uiReady = false;
 
         // Header & Tabs
         private BrandHeader _header;
@@ -207,10 +199,10 @@ namespace YtDlpSimple
         {
             int w = Math.Max(16, ClientSize.Width);
             int h = Math.Max(16, ClientSize.Height);
-            // Reuse larger pre-rendered backdrop during smooth height transitions to keep 60fps
+            // Pre-render once at generous max height so tab/drawer switches never re-render the backdrop
             if (_backdropBitmap == null || _backdropBitmap.Width != w || _backdropBitmap.Height < h)
             {
-                int allocH = Math.Max(h, _heightAnimTo);
+                int allocH = Math.Max(h, S(860));
                 if (_backdropBitmap != null) _backdropBitmap.Dispose();
                 _backdropBitmap = CrmBackdropRenderer.Render(w, Math.Max(16, allocH), false);
             }
@@ -220,16 +212,16 @@ namespace YtDlpSimple
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             Bitmap bg = GetBackdropBitmap();
-            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
+            if (bg != null) e.Graphics.DrawImage(bg, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
             else base.OnPaintBackground(e);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && _backdropBitmap != null)
             {
-                if (_heightAnimTimer != null) { _heightAnimTimer.Stop(); _heightAnimTimer.Dispose(); _heightAnimTimer = null; }
-                if (_backdropBitmap != null) { _backdropBitmap.Dispose(); _backdropBitmap = null; }
+                _backdropBitmap.Dispose();
+                _backdropBitmap = null;
             }
             base.Dispose(disposing);
         }
@@ -360,14 +352,9 @@ namespace YtDlpSimple
             _txtLog.Visible = false;
             Controls.Add(_txtLog);
 
-            _heightAnimTimer = new System.Windows.Forms.Timer();
-            _heightAnimTimer.Interval = 16;
-            _heightAnimTimer.Tick += OnHeightAnimTick;
-
             ClientSize = new Size(fullW, S(460));
             ResumeLayout(true);
             ReflowLayout();
-            _uiReady = true;
 
             FormClosing += delegate
             {
@@ -878,50 +865,13 @@ namespace YtDlpSimple
 
         private void ApplyTabVisibility(ActiveTab tab)
         {
+            if (_activeTab == tab) return;
+            SuspendLayout();
             _activeTab = tab;
             _panelDownload.Visible = (tab == ActiveTab.Download);
             _panelConvert.Visible = (tab == ActiveTab.Convert);
             ReflowLayout();
-        }
-
-        private void AnimateClientHeight(int targetW, int targetH)
-        {
-            if (!_uiReady || !IsHandleCreated || !Visible || Math.Abs(ClientSize.Height - targetH) < 2)
-            {
-                if (_heightAnimTimer != null) _heightAnimTimer.Stop();
-                _heightAnimTo = targetH;
-                ClientSize = new Size(targetW, targetH);
-                Invalidate(true);
-                return;
-            }
-
-            _heightAnimFrom = ClientSize.Height;
-            _heightAnimTo = targetH;
-            // Pre-allocate backdrop to max height before animating for tear-free 60fps
-            if (_backdropBitmap == null || _backdropBitmap.Width != targetW || _backdropBitmap.Height < Math.Max(_heightAnimFrom, _heightAnimTo))
-            {
-                if (_backdropBitmap != null) _backdropBitmap.Dispose();
-                _backdropBitmap = CrmBackdropRenderer.Render(targetW, Math.Max(_heightAnimFrom, _heightAnimTo), false);
-            }
-            _heightAnimStartMs = _heightWatch.ElapsedMilliseconds;
-            _heightAnimTimer.Start();
-        }
-
-        private void OnHeightAnimTick(object sender, EventArgs e)
-        {
-            long elapsed = _heightWatch.ElapsedMilliseconds - _heightAnimStartMs;
-            float p = Math.Min(1f, elapsed / 220f);
-            float eased = MotionEase.EaseDrawer(p);
-            int curH = (int)Math.Round(MotionEase.Lerp(_heightAnimFrom, _heightAnimTo, eased));
-            ClientSize = new Size(ClientSize.Width, curH);
-            if (p >= 1f)
-            {
-                _heightAnimTimer.Stop();
-                ClientSize = new Size(ClientSize.Width, _heightAnimTo);
-                // Re-render backdrop cleanly to final height
-                if (_backdropBitmap != null) { _backdropBitmap.Dispose(); _backdropBitmap = null; }
-                Invalidate(true);
-            }
+            ResumeLayout(false);
         }
 
         private void ReflowLayout()
@@ -1031,7 +981,10 @@ namespace YtDlpSimple
                 fy += S(8);
             }
 
-            AnimateClientHeight(cardW + (margin * 2), fy);
+            if (ClientSize.Width != cardW + (margin * 2) || ClientSize.Height != fy)
+            {
+                ClientSize = new Size(cardW + (margin * 2), fy);
+            }
         }
 
         private CrispLabel CreateSectionLabel(string text, int x, int y)

@@ -230,7 +230,9 @@ namespace YtDlpSimple
                 cur = cur.Parent;
             }
 
-            g.DrawImageUnscaled(bg, -offset.X, -offset.Y);
+            Rectangle destRect = new Rectangle(0, 0, ctrl.Width, ctrl.Height);
+            Rectangle srcRect = new Rectangle(offset.X, offset.Y, ctrl.Width, ctrl.Height);
+            g.DrawImage(bg, destRect, srcRect, GraphicsUnit.Pixel);
 
             // If control lives inside a GlassPanel card, also composite the card's dark glass fill behind it
             Control ancestor = ctrl.Parent;

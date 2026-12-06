@@ -17,7 +17,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.4.0";
+        public const string Version = "2.4.1";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-ytdlp-simple";
         public const string RepoUrl = "https://github.com/domarxx/segundo-ato-ytdlp-simple";
