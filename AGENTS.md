@@ -29,7 +29,7 @@
 - `assets/SegundoAto_Negativo.svg` — Logotipo oficial horizontal (1 linha) da Segundo Ato (embutido via `/resource:`).
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~210 KB).
-- `VERSION` — Versão atual SemVer (`2.7.0`).
+- `VERSION` — Versão atual SemVer (`2.7.1`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

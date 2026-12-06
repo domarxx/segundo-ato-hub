@@ -151,11 +151,7 @@ namespace YtDlpSimple
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                 using (GraphicsPath path = BrandAssets.CreateRoundedRect(rect, CornerRadius))
-                using (LinearGradientBrush fill = new LinearGradientBrush(
-                    rect,
-                    Color.FromArgb(158, 20, 20, 26),
-                    Color.FromArgb(188, 10, 10, 14),
-                    LinearGradientMode.Vertical))
+                using (LinearGradientBrush fill = BrandTheme.CreateGlassCardBrush(rect))
                 using (Pen border = new Pen(BrandTheme.BorderSubtle, 1f))
                 {
                     g.FillPath(fill, path);

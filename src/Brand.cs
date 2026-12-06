@@ -34,6 +34,19 @@ namespace YtDlpSimple
         public static readonly Color Success = Color.FromArgb(34, 197, 94);
         public static readonly Color ErrorText = Color.FromArgb(255, 92, 114);
         public static readonly Color LogBg = Color.FromArgb(10, 10, 14);
+        public static readonly Color GlassCardTop = Color.FromArgb(158, 20, 20, 26);
+        public static readonly Color GlassCardBottom = Color.FromArgb(188, 10, 10, 14);
+
+        public static LinearGradientBrush CreateGlassCardBrush(RectangleF rect)
+        {
+            LinearGradientBrush brush = new LinearGradientBrush(
+                rect,
+                GlassCardTop,
+                GlassCardBottom,
+                LinearGradientMode.Vertical);
+            brush.WrapMode = WrapMode.TileFlipXY;
+            return brush;
+        }
     }
 
     interface IBackdropHost
@@ -232,38 +245,49 @@ namespace YtDlpSimple
 
             Rectangle destRect = new Rectangle(0, 0, ctrl.Width, ctrl.Height);
             Rectangle srcRect = new Rectangle(offset.X, offset.Y, ctrl.Width, ctrl.Height);
-            g.DrawImage(bg, destRect, srcRect, GraphicsUnit.Pixel);
 
-            // Composite ALL ancestor GlassPanel cards (outermost -> innermost) so nested cards & controls have zero pointed corner artifacts
-            List<GlassPanel> glassAncestors = new List<GlassPanel>();
-            Control ancestor = ctrl.Parent;
-            while (ancestor != null && ancestor != form)
+            GraphicsState savedState = g.Save();
+            try
             {
-                GlassPanel gp = ancestor as GlassPanel;
-                if (gp != null && gp.DrawGlassCard) glassAncestors.Add(gp);
-                ancestor = ancestor.Parent;
+                g.SmoothingMode = SmoothingMode.None;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.None;
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImage(bg, destRect, srcRect, GraphicsUnit.Pixel);
+
+                g.CompositingMode = CompositingMode.SourceOver;
+
+                // Composite ALL ancestor GlassPanel cards (outermost -> innermost) so nested cards & controls have zero seams
+                List<GlassPanel> glassAncestors = new List<GlassPanel>();
+                Control ancestor = ctrl.Parent;
+                while (ancestor != null && ancestor != form)
+                {
+                    GlassPanel gp = ancestor as GlassPanel;
+                    if (gp != null && gp.DrawGlassCard) glassAncestors.Add(gp);
+                    ancestor = ancestor.Parent;
+                }
+
+                for (int i = glassAncestors.Count - 1; i >= 0; i--)
+                {
+                    GlassPanel gp = glassAncestors[i];
+                    Point rel = Point.Empty;
+                    Control p = ctrl;
+                    while (p != null && p != gp)
+                    {
+                        rel.X += p.Left;
+                        rel.Y += p.Top;
+                        p = p.Parent;
+                    }
+                    RectangleF cardRect = new RectangleF(0.5f - rel.X, 0.5f - rel.Y, gp.Width - 1.5f, gp.Height - 1.5f);
+                    using (LinearGradientBrush cardFill = BrandTheme.CreateGlassCardBrush(cardRect))
+                    {
+                        g.FillRectangle(cardFill, 0, 0, ctrl.Width, ctrl.Height);
+                    }
+                }
             }
-
-            for (int i = glassAncestors.Count - 1; i >= 0; i--)
+            finally
             {
-                GlassPanel gp = glassAncestors[i];
-                Point rel = Point.Empty;
-                Control p = ctrl;
-                while (p != null && p != gp)
-                {
-                    rel.X += p.Left;
-                    rel.Y += p.Top;
-                    p = p.Parent;
-                }
-                RectangleF cardRect = new RectangleF(-rel.X, -rel.Y, gp.Width, gp.Height);
-                using (LinearGradientBrush cardFill = new LinearGradientBrush(
-                    cardRect,
-                    Color.FromArgb(148, 20, 20, 26),
-                    Color.FromArgb(178, 10, 10, 14),
-                    LinearGradientMode.Vertical))
-                {
-                    g.FillRectangle(cardFill, 0, 0, ctrl.Width, ctrl.Height);
-                }
+                g.Restore(savedState);
             }
         }
     }
