@@ -60,34 +60,34 @@ namespace YtDlpSimple
                 // 1. Base #050507
                 g.Clear(BrandTheme.Background);
 
-                float bloomAlpha = strongerBloom ? 0.92f : 0.72f;
+                float bloomAlpha = strongerBloom ? 0.62f : 0.44f;
 
-                // 2. Bloom layers (exact coordinates and hues from .crm-backdrop-bloom)
-                DrawRadialBlob(g, w * 0.48f, h * 0.58f, w * 0.64f, h * 0.64f,
-                    Color.FromArgb((int)(148 * bloomAlpha), 190, 14, 42),
-                    Color.FromArgb((int)(66 * bloomAlpha), 128, 10, 30));
+                // 2. Bloom layers (restrained, silky crimson + dark petrol matching /crm screenshot)
+                DrawRadialBlob(g, w * 0.48f, h * 0.56f, w * 0.56f, h * 0.56f,
+                    Color.FromArgb((int)(145 * bloomAlpha), 175, 14, 40),
+                    Color.FromArgb((int)(62 * bloomAlpha), 110, 10, 28));
 
-                DrawRadialBlob(g, w * 0.56f, h * 0.42f, w * 0.52f, h * 0.56f,
-                    Color.FromArgb((int)(138 * bloomAlpha), 255, 58, 88),
-                    Color.FromArgb((int)(88 * bloomAlpha), 225, 29, 59));
+                DrawRadialBlob(g, w * 0.56f, h * 0.44f, w * 0.44f, h * 0.48f,
+                    Color.FromArgb((int)(130 * bloomAlpha), 235, 42, 72),
+                    Color.FromArgb((int)(72 * bloomAlpha), 185, 22, 48));
 
-                DrawRadialBlob(g, w * 0.74f, h * 0.48f, w * 0.44f, h * 0.52f,
-                    Color.FromArgb((int)(135 * bloomAlpha), 14, 38, 60),
-                    Color.FromArgb((int)(56 * bloomAlpha), 10, 24, 40));
+                DrawRadialBlob(g, w * 0.74f, h * 0.48f, w * 0.40f, h * 0.46f,
+                    Color.FromArgb((int)(110 * bloomAlpha), 14, 34, 54),
+                    Color.FromArgb((int)(42 * bloomAlpha), 10, 20, 34));
 
-                DrawRadialBlob(g, w * 0.26f, h * 0.66f, w * 0.38f, h * 0.42f,
-                    Color.FromArgb((int)(82 * bloomAlpha), 160, 18, 42),
-                    Color.FromArgb((int)(28 * bloomAlpha), 110, 10, 28));
+                DrawRadialBlob(g, w * 0.28f, h * 0.66f, w * 0.34f, h * 0.38f,
+                    Color.FromArgb((int)(70 * bloomAlpha), 145, 16, 38),
+                    Color.FromArgb((int)(22 * bloomAlpha), 95, 10, 24));
 
-                // 3. Fluted glass diagonal ribs (-34 deg, matching .crm-backdrop-flutes)
-                DrawFlutes(g, w, h, strongerBloom ? 0.85f : 0.68f);
+                // 3. Wide, silky fluted glass ribs (-34 deg, matching 104px * scale(1.65) in /crm)
+                DrawFlutes(g, w, h, strongerBloom ? 0.88f : 0.82f);
 
-                // 4. Radial dark veil for high-contrast readability (.crm-backdrop-veil--dashboard)
+                // 4. Deep radial veil so edges stay near #050507 and center glows softly
                 DrawRadialVeil(g, w, h, strongerBloom);
             }
 
-            // 5. Subtle monochrome film grain (.crm-backdrop-grain)
-            ApplyFilmGrain(bmp, 7);
+            // 5. Ultra-subtle monochrome film grain (matching opacity 0.038)
+            ApplyFilmGrain(bmp, 2);
 
             return bmp;
         }
@@ -116,25 +116,25 @@ namespace YtDlpSimple
             g.TranslateTransform(w * 0.5f, h * 0.5f);
             g.RotateTransform(-34f);
 
-            float diag = (float)Math.Sqrt((w * w) + (h * h)) * 1.4f;
-            float stripeW = 46f;
+            float diag = (float)Math.Sqrt((w * w) + (h * h)) * 1.45f;
+            float stripeW = 148f;
             float startX = -diag * 0.65f;
             float endX = diag * 0.65f;
 
             using (LinearGradientBrush fluteBrush = new LinearGradientBrush(
                 new PointF(0f, 0f), new PointF(stripeW, 0f),
-                Color.FromArgb((int)(145 * opacity), 4, 5, 9),
-                Color.FromArgb((int)(145 * opacity), 4, 5, 9)))
+                Color.FromArgb((int)(210 * opacity), 4, 5, 9),
+                Color.FromArgb((int)(210 * opacity), 4, 5, 9)))
             {
                 ColorBlend cb = new ColorBlend(5);
-                cb.Positions = new float[] { 0.0f, 0.34f, 0.54f, 0.72f, 1.0f };
+                cb.Positions = new float[] { 0.0f, 0.32f, 0.52f, 0.72f, 1.0f };
                 cb.Colors = new Color[]
                 {
-                    Color.FromArgb((int)(155 * opacity), 4, 5, 9),
-                    Color.FromArgb((int)(24 * opacity), 4, 5, 9),
-                    Color.FromArgb((int)(42 * opacity), 255, 96, 118),
-                    Color.FromArgb((int)(18 * opacity), 255, 255, 255),
-                    Color.FromArgb((int)(155 * opacity), 4, 5, 9)
+                    Color.FromArgb((int)(210 * opacity), 4, 5, 9),
+                    Color.FromArgb((int)(46 * opacity), 4, 5, 9),
+                    Color.FromArgb((int)(16 * opacity), 255, 96, 118),
+                    Color.FromArgb((int)(62 * opacity), 4, 5, 9),
+                    Color.FromArgb((int)(210 * opacity), 4, 5, 9)
                 };
                 fluteBrush.InterpolationColors = cb;
                 fluteBrush.WrapMode = WrapMode.Tile;
@@ -148,14 +148,14 @@ namespace YtDlpSimple
         private static void DrawRadialVeil(Graphics g, int w, int h, bool strongerBloom)
         {
             float cx = w * 0.5f;
-            float cy = h * 0.40f;
-            float rx = w * 0.85f;
-            float ry = h * 0.82f;
+            float cy = h * 0.44f;
+            float rx = w * 0.76f;
+            float ry = h * 0.76f;
             RectangleF rect = new RectangleF(cx - rx, cy - ry, rx * 2f, ry * 2f);
 
-            int centerA = strongerBloom ? 36 : 86;
-            int midA = strongerBloom ? 115 : 158;
-            int edgeA = strongerBloom ? 205 : 224;
+            int centerA = strongerBloom ? 48 : 88;
+            int midA = strongerBloom ? 148 : 178;
+            int edgeA = strongerBloom ? 232 : 244;
 
             using (GraphicsPath path = new GraphicsPath())
             {
