@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.4.1.0")]
-[assembly: AssemblyFileVersion("2.4.1.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 
 namespace YtDlpSimple
 {
@@ -82,7 +82,9 @@ namespace YtDlpSimple
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        private const int DWMWA_CAPTION_COLOR = 35;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWA_BORDER_COLOR = 34;
+        private const int DWMWCP_ROUND = 2;
 
         private enum ActiveTab { Download, Convert }
 
@@ -92,7 +94,7 @@ namespace YtDlpSimple
         private BrandHeader _header;
         private ElasticSegmentedControl _segmentedTabs;
         private PillButton _btnAppUpdate;
-        private PillButton _btnUpdateYtDlp;
+        private IconButton _btnUpdateYtDlp;
         private GlassPanel _mainCard;
 
         // Download tab controls
@@ -101,21 +103,23 @@ namespace YtDlpSimple
         private CrispLabel _lblUrlError;
         private StyledTextBox _txtUrl;
         private StyledTextBox _txtBatchUrls;
-        private PillButton _btnPaste;
-        private PillButton _btnFetchFormats;
-        private PillButton _btnToggleBatch;
+        private IconButton _btnPaste;
+        private IconButton _btnFetchFormats;
+        private IconButton _btnToggleBatch;
         private CrispLabel _lblFolder;
         private StyledTextBox _txtFolder;
-        private PillButton _btnBrowse;
+        private IconButton _btnBrowse;
         private CrispLabel _lblFormat;
         private CrispLabel _lblQuality;
         private CleanSelectBox _cmbFormat;
         private CleanSelectBox _cmbQuality;
         private CleanCheckBox _chkPlaylist;
-        private PillButton _btnToggleAdvanced;
+        private IconButton _btnToggleAdvanced;
 
         // Advanced yt-dlp panel (collapsible)
         private GlassPanel _panelAdvanced;
+        private RangeTrimSlider _dlTrimSlider;
+        private bool _syncingDlTrim = false;
         private StyledTextBox _txtDlTrimStart;
         private StyledTextBox _txtDlTrimEnd;
         private CleanSelectBox _cmbSubtitles;
@@ -128,16 +132,16 @@ namespace YtDlpSimple
         private CleanCheckBox _chkSplitChapters;
 
         private PillButton _btnDownload;
-        private PillButton _btnOpenFolder;
+        private IconButton _btnOpenFolder;
 
         // Convert tab controls (FFmpeg)
         private GlassPanel _panelConvert;
         private CrispLabel _lblConvFilesError;
         private StyledTextBox _txtConvFiles;
-        private PillButton _btnPickFiles;
-        private PillButton _btnClearFiles;
+        private IconButton _btnPickFiles;
+        private IconButton _btnClearFiles;
         private StyledTextBox _txtConvFolder;
-        private PillButton _btnBrowseConvFolder;
+        private IconButton _btnBrowseConvFolder;
         private CleanCheckBox _chkSameFolder;
         private CleanSelectBox _cmbConvFormat;
         private CleanSelectBox _cmbConvQuality;
@@ -146,14 +150,16 @@ namespace YtDlpSimple
         private CleanSelectBox _cmbConvRot;
         private StyledTextBox _txtConvTrimStart;
         private StyledTextBox _txtConvTrimEnd;
+        private RangeTrimSlider _convTrimSlider;
+        private bool _syncingConvTrim = false;
         private CleanSelectBox _cmbConvAudio;
         private PillButton _btnConvert;
-        private PillButton _btnOpenConvFolder;
+        private IconButton _btnOpenConvFolder;
 
         // Shared footer
         private CleanProgressBar _progressBar;
         private CrispLabel _lblStatus;
-        private PillButton _btnToggleLog;
+        private IconButton _btnToggleLog;
         private TextBox _txtLog;
 
         // State
@@ -226,6 +232,17 @@ namespace YtDlpSimple
             base.Dispose(disposing);
         }
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= 0x20000;      // WS_MINIMIZEBOX so taskbar click minimizes/restores
+                cp.ClassStyle |= 0x20000; // CS_DROPSHADOW fallback on Win10
+                return cp;
+            }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -233,10 +250,22 @@ namespace YtDlpSimple
             {
                 int useDark = 1;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
-                int captionColor = 0x000B0808;
-                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+                int cornerPref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+                int borderCol = 0x00262022;
+                DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref borderCol, sizeof(int));
             }
             catch { }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            // Subtle glass hairline frame around frameless window
+            using (Pen frame = new Pen(Color.FromArgb(26, 255, 255, 255), 1f))
+            {
+                e.Graphics.DrawRectangle(frame, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+            }
         }
 
         private int S(int px)
@@ -258,26 +287,26 @@ namespace YtDlpSimple
             BackColor = BrandTheme.Background;
             ForeColor = BrandTheme.Foreground;
             Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
+            FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
 
-            int margin = S(22);
+            int margin = S(20);
             int cardPad = S(18);
             int cardW = S(616);
             int contentW = cardW - (cardPad * 2);
             int fullW = cardW + (margin * 2);
             int gap = S(8);
 
-            // Header
+            // Integrated frameless Header (1-line logo + version + status + min/close)
             _header = new BrandHeader();
             _header.Location = new Point(0, 0);
-            _header.Size = new Size(fullW, S(60));
+            _header.Size = new Size(fullW, S(52));
             Controls.Add(_header);
 
             // CRM Elastic Segmented Control (exact replica of CrmElasticSegmented.tsx)
-            int navY = S(72);
+            int navY = S(64);
             _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Converter" });
             _segmentedTabs.Location = new Point(margin, navY);
             _segmentedTabs.Size = new Size(S(246), S(35));
@@ -288,11 +317,10 @@ namespace YtDlpSimple
             };
             Controls.Add(_segmentedTabs);
 
-            _btnUpdateYtDlp = new PillButton();
-            _btnUpdateYtDlp.Text = "Atualizar yt-dlp";
-            _btnUpdateYtDlp.ButtonStyle = PillButtonStyle.Ghost;
-            _btnUpdateYtDlp.Size = new Size(S(128), S(28));
-            _btnUpdateYtDlp.Location = new Point(margin + cardW - _btnUpdateYtDlp.Width, navY + S(3));
+            _btnUpdateYtDlp = new IconButton(IconKind.Refresh, "Atualizar motor yt-dlp");
+            _btnUpdateYtDlp.IsGhost = true;
+            _btnUpdateYtDlp.Size = new Size(S(32), S(32));
+            _btnUpdateYtDlp.Location = new Point(margin + cardW - _btnUpdateYtDlp.Width, navY + S(1));
             _btnUpdateYtDlp.Click += delegate { RunYtDlpUpdate(); };
             Controls.Add(_btnUpdateYtDlp);
 
@@ -300,20 +328,21 @@ namespace YtDlpSimple
             _btnAppUpdate.Text = "Nova versão";
             _btnAppUpdate.ButtonStyle = PillButtonStyle.Accent;
             _btnAppUpdate.Size = new Size(S(112), S(28));
-            _btnAppUpdate.Location = new Point(_btnUpdateYtDlp.Left - _btnAppUpdate.Width - S(6), navY + S(3));
+            _btnAppUpdate.Location = new Point(_btnUpdateYtDlp.Left - _btnAppUpdate.Width - S(8), navY + S(3));
             _btnAppUpdate.Visible = false;
             _btnAppUpdate.Click += delegate { ShowUpdatePromptIfAvailable(); };
             Controls.Add(_btnAppUpdate);
 
             ToolTip tip = new ToolTip();
-            tip.SetToolTip(_btnUpdateYtDlp, "Atualiza o motor yt-dlp para a versão mais recente (yt-dlp -U)");
+            tip.InitialDelay = 250;
+            tip.SetToolTip(_btnUpdateYtDlp, "Atualizar motor yt-dlp (yt-dlp -U)");
             tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
             // Main CRM Glass Surface Card (.crm-surface)
             _mainCard = new GlassPanel();
             _mainCard.DrawGlassCard = true;
             _mainCard.CornerRadius = 14f;
-            _mainCard.Location = new Point(margin, S(118));
+            _mainCard.Location = new Point(margin, S(110));
             _mainCard.Width = cardW;
             Controls.Add(_mainCard);
 
@@ -323,21 +352,21 @@ namespace YtDlpSimple
 
             // Shared Footer
             _progressBar = new CleanProgressBar();
-            _progressBar.Size = new Size(cardW, S(5));
+            _progressBar.Size = new Size(cardW, S(6));
             Controls.Add(_progressBar);
 
-            _btnToggleLog = new PillButton();
-            _btnToggleLog.Text = "Ver detalhes";
-            _btnToggleLog.ButtonStyle = PillButtonStyle.Ghost;
-            _btnToggleLog.Size = new Size(S(136), S(26));
+            _btnToggleLog = new IconButton(IconKind.Terminal, "Mostrar ou ocultar detalhes");
+            _btnToggleLog.IsGhost = true;
+            _btnToggleLog.Size = new Size(S(28), S(28));
             _btnToggleLog.Click += delegate { ToggleLogPanel(); };
             Controls.Add(_btnToggleLog);
+            tip.SetToolTip(_btnToggleLog, "Mostrar / ocultar log de detalhes");
 
             _lblStatus = new CrispLabel();
             _lblStatus.Text = "Pronto para baixar ou converter.";
             _lblStatus.Font = BrandAssets.CreateBodyFont(8.6f, FontStyle.Regular);
             _lblStatus.ForeColor = BrandTheme.MutedForeground;
-            _lblStatus.Size = new Size(cardW - _btnToggleLog.Width - S(8), S(22));
+            _lblStatus.Size = new Size(cardW - _btnToggleLog.Width - S(8), S(24));
             Controls.Add(_lblStatus);
 
             _txtLog = new TextBox();
@@ -372,10 +401,8 @@ namespace YtDlpSimple
             _lblUrl = CreateSectionLabel("LINK DO VÍDEO OU ÁUDIO", 0, 0, contentW);
             _panelDownload.Controls.Add(_lblUrl);
 
-            int btnBatchW = S(58);
-            int btnFetchW = S(86);
-            int btnPasteW = S(68);
-            int urlW = contentW - btnPasteW - btnFetchW - btnBatchW - (gap * 3);
+            int iconBtnW = S(34);
+            int urlW = contentW - (iconBtnW * 3) - (gap * 3);
 
             _txtUrl = new StyledTextBox(false);
             _txtUrl.Placeholder = "Cole o link do YouTube, Instagram, X, Vimeo...";
@@ -387,6 +414,7 @@ namespace YtDlpSimple
                 {
                     _loadedStreamsUrl = "";
                     ResetQualityPresets();
+                    _dlTrimSlider.SetDuration(600.0, false);
                 }
             };
             _txtUrl.Inner.KeyDown += delegate(object s, KeyEventArgs e)
@@ -412,10 +440,8 @@ namespace YtDlpSimple
             _lblUrlError.Visible = false;
             _panelDownload.Controls.Add(_lblUrlError);
 
-            _btnPaste = new PillButton();
-            _btnPaste.Text = "Colar";
-            _btnPaste.ButtonStyle = PillButtonStyle.Secondary;
-            _btnPaste.Size = new Size(btnPasteW, S(34));
+            _btnPaste = new IconButton(IconKind.Paste, "Colar link");
+            _btnPaste.Size = new Size(iconBtnW, S(34));
             _btnPaste.Click += delegate
             {
                 try
@@ -436,19 +462,16 @@ namespace YtDlpSimple
                 catch { }
             };
             _panelDownload.Controls.Add(_btnPaste);
+            tip.SetToolTip(_btnPaste, "Colar link da área de transferência");
 
-            _btnFetchFormats = new PillButton();
-            _btnFetchFormats.Text = "Formatos";
-            _btnFetchFormats.ButtonStyle = PillButtonStyle.Secondary;
-            _btnFetchFormats.Size = new Size(btnFetchW, S(34));
+            _btnFetchFormats = new IconButton(IconKind.Formats, "Listar formatos e streams");
+            _btnFetchFormats.Size = new Size(iconBtnW, S(34));
             _btnFetchFormats.Click += delegate { FetchFormatsForUrl(); };
             _panelDownload.Controls.Add(_btnFetchFormats);
-            tip.SetToolTip(_btnFetchFormats, "Lista todas as resoluções e streams exatos disponíveis neste link");
+            tip.SetToolTip(_btnFetchFormats, "Listar resoluções, streams e duração deste link");
 
-            _btnToggleBatch = new PillButton();
-            _btnToggleBatch.Text = "Lote";
-            _btnToggleBatch.ButtonStyle = PillButtonStyle.Secondary;
-            _btnToggleBatch.Size = new Size(btnBatchW, S(34));
+            _btnToggleBatch = new IconButton(IconKind.Batch, "Modo fila (vários links)");
+            _btnToggleBatch.Size = new Size(iconBtnW, S(34));
             _btnToggleBatch.Click += delegate
             {
                 _batchMode = !_batchMode;
@@ -461,27 +484,24 @@ namespace YtDlpSimple
                     string[] lines = _txtBatchUrls.Text.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                     if (lines.Length > 0) _txtUrl.Text = lines[0].Trim();
                 }
-                _btnToggleBatch.ButtonStyle = _batchMode ? PillButtonStyle.Accent : PillButtonStyle.Secondary;
+                _btnToggleBatch.IsActive = _batchMode;
                 _lblUrl.Text = _batchMode ? "FILA DE LINKS (1 LINK POR LINHA)" : "LINK DO VÍDEO OU ÁUDIO";
                 _btnDownload.Text = _batchMode ? "BAIXAR FILA" : "BAIXAR ARQUIVO";
                 ReflowLayout();
             };
             _panelDownload.Controls.Add(_btnToggleBatch);
-            tip.SetToolTip(_btnToggleBatch, "Ativa modo fila para colar vários links e baixar em sequência");
+            tip.SetToolTip(_btnToggleBatch, "Alternar modo fila (colar vários links)");
 
             // Folder
             _lblFolder = CreateSectionLabel("PASTA DE DESTINO", 0, 0, contentW);
             _panelDownload.Controls.Add(_lblFolder);
 
-            int btnBrowseW = S(114);
             _txtFolder = new StyledTextBox(false);
-            _txtFolder.Size = new Size(contentW - btnBrowseW - gap, S(34));
+            _txtFolder.Size = new Size(contentW - iconBtnW - gap, S(34));
             _panelDownload.Controls.Add(_txtFolder);
 
-            _btnBrowse = new PillButton();
-            _btnBrowse.Text = "Escolher pasta";
-            _btnBrowse.ButtonStyle = PillButtonStyle.Secondary;
-            _btnBrowse.Size = new Size(btnBrowseW, S(34));
+            _btnBrowse = new IconButton(IconKind.FolderPick, "Escolher pasta de destino");
+            _btnBrowse.Size = new Size(iconBtnW, S(34));
             _btnBrowse.Click += delegate
             {
                 string chosen = NativeFolderDialog.SelectFolder(Handle, _txtFolder.Text.Trim());
@@ -492,6 +512,7 @@ namespace YtDlpSimple
                 }
             };
             _panelDownload.Controls.Add(_btnBrowse);
+            tip.SetToolTip(_btnBrowse, "Escolher pasta de destino");
 
             // Format & Quality
             int halfGap = S(12);
@@ -514,30 +535,30 @@ namespace YtDlpSimple
             _cmbQuality.DropDownWidth = S(440);
             _panelDownload.Controls.Add(_cmbQuality);
 
-            // Playlist + Advanced toggle
+            // Playlist + Advanced icon toggle
             _chkPlaylist = new CleanCheckBox();
             _chkPlaylist.Text = "Baixar playlist inteira";
             _chkPlaylist.Size = new Size(S(210), S(22));
             _panelDownload.Controls.Add(_chkPlaylist);
 
-            _btnToggleAdvanced = new PillButton();
-            _btnToggleAdvanced.Text = "Opções avançadas +";
-            _btnToggleAdvanced.ButtonStyle = PillButtonStyle.Ghost;
-            _btnToggleAdvanced.Size = new Size(S(168), S(26));
+            _btnToggleAdvanced = new IconButton(IconKind.Sliders, "Opções avançadas");
+            _btnToggleAdvanced.IsGhost = true;
+            _btnToggleAdvanced.Size = new Size(S(30), S(30));
             _btnToggleAdvanced.Click += delegate
             {
                 _advancedExpanded = !_advancedExpanded;
-                _btnToggleAdvanced.Text = _advancedExpanded ? "Ocultar avançadas −" : "Opções avançadas +";
+                _btnToggleAdvanced.IsActive = _advancedExpanded;
                 ReflowLayout();
             };
             _panelDownload.Controls.Add(_btnToggleAdvanced);
+            tip.SetToolTip(_btnToggleAdvanced, "Opções avançadas (corte visual, legendas, cookies, SponsorBlock...)");
 
             // Collapsible Advanced Panel
             BuildAdvancedPanel(contentW);
             _panelDownload.Controls.Add(_panelAdvanced);
 
-            // Action Buttons
-            int btnOpenW = S(124);
+            // Action Buttons (1 primary CTA + compact open-folder icon button)
+            int btnOpenW = S(42);
             _btnDownload = new PillButton();
             _btnDownload.Text = "BAIXAR ARQUIVO";
             _btnDownload.ButtonStyle = PillButtonStyle.Accent;
@@ -550,12 +571,11 @@ namespace YtDlpSimple
             };
             _panelDownload.Controls.Add(_btnDownload);
 
-            _btnOpenFolder = new PillButton();
-            _btnOpenFolder.Text = "Abrir pasta";
-            _btnOpenFolder.ButtonStyle = PillButtonStyle.Secondary;
+            _btnOpenFolder = new IconButton(IconKind.FolderOpen, "Abrir pasta de destino");
             _btnOpenFolder.Size = new Size(btnOpenW, S(42));
             _btnOpenFolder.Click += delegate { OpenExplorerDir(_txtFolder.Text.Trim()); };
             _panelDownload.Controls.Add(_btnOpenFolder);
+            tip.SetToolTip(_btnOpenFolder, "Abrir pasta de destino no Explorer");
 
             _mainCard.Controls.Add(_panelDownload);
         }
@@ -573,25 +593,53 @@ namespace YtDlpSimple
             int colGap = S(10);
             int y = S(10);
 
+            // Visual Trim Range Slider (synced bidirectionally with Start/End fields)
+            _panelAdvanced.Controls.Add(CreateSectionLabel("CORTAR TRECHO (TIMELINE VISUAL)", pad, y, innerW));
+            y += S(17);
+
+            _dlTrimSlider = new RangeTrimSlider();
+            _dlTrimSlider.Location = new Point(pad, y);
+            _dlTrimSlider.Size = new Size(innerW, S(36));
+            _dlTrimSlider.RangeChanged += delegate
+            {
+                if (_syncingDlTrim) return;
+                _syncingDlTrim = true;
+                if (_dlTrimSlider.IsFullRange)
+                {
+                    _txtDlTrimStart.Text = "";
+                    _txtDlTrimEnd.Text = "";
+                }
+                else
+                {
+                    _txtDlTrimStart.Text = RangeTrimSlider.FormatTimecode(_dlTrimSlider.StartSeconds);
+                    _txtDlTrimEnd.Text = RangeTrimSlider.FormatTimecode(_dlTrimSlider.EndSeconds);
+                }
+                _syncingDlTrim = false;
+            };
+            _panelAdvanced.Controls.Add(_dlTrimSlider);
+            y += S(40);
+
             // Row A: Trim Start | Trim End | Subtitles
-            int trimW = S(108);
+            int trimW = S(104);
             int subsW = innerW - (trimW * 2) - (colGap * 2);
 
-            _panelAdvanced.Controls.Add(CreateSectionLabel("INÍCIO (CORTE)", pad, y));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("FIM (CORTE)", pad + trimW + colGap, y));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("LEGENDAS", pad + (trimW + colGap) * 2, y));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("INÍCIO", pad, y, trimW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("FIM", pad + trimW + colGap, y, trimW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("LEGENDAS", pad + (trimW + colGap) * 2, y, subsW));
             y += S(18);
 
             _txtDlTrimStart = new StyledTextBox(false);
             _txtDlTrimStart.Placeholder = "00:00";
             _txtDlTrimStart.Location = new Point(pad, y);
             _txtDlTrimStart.Size = new Size(trimW, S(30));
+            _txtDlTrimStart.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
             _panelAdvanced.Controls.Add(_txtDlTrimStart);
 
             _txtDlTrimEnd = new StyledTextBox(false);
             _txtDlTrimEnd.Placeholder = "01:30";
             _txtDlTrimEnd.Location = new Point(pad + trimW + colGap, y);
             _txtDlTrimEnd.Size = new Size(trimW, S(30));
+            _txtDlTrimEnd.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
             _panelAdvanced.Controls.Add(_txtDlTrimEnd);
 
             _cmbSubtitles = new CleanSelectBox();
@@ -675,36 +723,36 @@ namespace YtDlpSimple
             _panelConvert.Controls.Add(CreateSectionLabel("ARQUIVO(S) DE ENTRADA (OU ARRASTE PARA ESTA JANELA)", 0, y, contentW));
             y += S(20);
 
-            int btnClearW = S(70);
-            int btnPickW = S(116);
-            int filesW = contentW - btnPickW - btnClearW - (gap * 2);
+            int iconBtnW = S(34);
+            int filesW = contentW - (iconBtnW * 2) - (gap * 2);
 
             _txtConvFiles = new StyledTextBox(false);
-            _txtConvFiles.Placeholder = "Arraste vídeos/áudios aqui ou clique em Escolher...";
+            _txtConvFiles.Placeholder = "Arraste vídeos/áudios aqui ou clique no ícone ao lado...";
             _txtConvFiles.Inner.ReadOnly = true;
             _txtConvFiles.Location = new Point(0, y);
             _txtConvFiles.Size = new Size(filesW, S(34));
             _panelConvert.Controls.Add(_txtConvFiles);
 
-            _btnPickFiles = new PillButton();
-            _btnPickFiles.Text = "Escolher mídia";
-            _btnPickFiles.ButtonStyle = PillButtonStyle.Secondary;
+            _btnPickFiles = new IconButton(IconKind.FilePick, "Escolher mídia");
             _btnPickFiles.Location = new Point(filesW + gap, y);
-            _btnPickFiles.Size = new Size(btnPickW, S(34));
+            _btnPickFiles.Size = new Size(iconBtnW, S(34));
             _btnPickFiles.Click += delegate { PickConvertFiles(); };
             _panelConvert.Controls.Add(_btnPickFiles);
+            tip.SetToolTip(_btnPickFiles, "Escolher arquivo(s) de vídeo ou áudio");
 
-            _btnClearFiles = new PillButton();
-            _btnClearFiles.Text = "Limpar";
-            _btnClearFiles.ButtonStyle = PillButtonStyle.Secondary;
-            _btnClearFiles.Location = new Point(filesW + gap + btnPickW + gap, y);
-            _btnClearFiles.Size = new Size(btnClearW, S(34));
+            _btnClearFiles = new IconButton(IconKind.Trash, "Limpar arquivos");
+            _btnClearFiles.Location = new Point(filesW + gap + iconBtnW + gap, y);
+            _btnClearFiles.Size = new Size(iconBtnW, S(34));
             _btnClearFiles.Click += delegate
             {
                 _convInputFiles.Clear();
+                _convTrimSlider.SetDuration(600.0, false);
+                _txtConvTrimStart.Text = "";
+                _txtConvTrimEnd.Text = "";
                 UpdateConvertFilesSummary();
             };
             _panelConvert.Controls.Add(_btnClearFiles);
+            tip.SetToolTip(_btnClearFiles, "Limpar lista de arquivos");
 
             _lblConvFilesError = new CrispLabel();
             _lblConvFilesError.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
@@ -726,17 +774,14 @@ namespace YtDlpSimple
             _panelConvert.Controls.Add(_chkSameFolder);
             y += S(20);
 
-            int btnBrowseW = S(114);
             _txtConvFolder = new StyledTextBox(false);
             _txtConvFolder.Location = new Point(0, y);
-            _txtConvFolder.Size = new Size(contentW - btnBrowseW - gap, S(34));
+            _txtConvFolder.Size = new Size(contentW - iconBtnW - gap, S(34));
             _panelConvert.Controls.Add(_txtConvFolder);
 
-            _btnBrowseConvFolder = new PillButton();
-            _btnBrowseConvFolder.Text = "Escolher pasta";
-            _btnBrowseConvFolder.ButtonStyle = PillButtonStyle.Secondary;
+            _btnBrowseConvFolder = new IconButton(IconKind.FolderPick, "Escolher pasta de saída");
             _btnBrowseConvFolder.Location = new Point(_txtConvFolder.Right + gap, y);
-            _btnBrowseConvFolder.Size = new Size(btnBrowseW, S(34));
+            _btnBrowseConvFolder.Size = new Size(iconBtnW, S(34));
             _btnBrowseConvFolder.Click += delegate
             {
                 string chosen = NativeFolderDialog.SelectFolder(Handle, _txtConvFolder.Text.Trim());
@@ -747,6 +792,7 @@ namespace YtDlpSimple
                 }
             };
             _panelConvert.Controls.Add(_btnBrowseConvFolder);
+            tip.SetToolTip(_btnBrowseConvFolder, "Escolher pasta de saída");
             UpdateConvFolderEnabled();
             y += S(46);
 
@@ -796,7 +842,7 @@ namespace YtDlpSimple
             _panelConvert.Controls.Add(_cmbConvRot);
             y += S(44);
 
-            // Row 3: Trim Start + Trim End + Audio Mode
+            // Row 3: Trim Start + Trim End + Audio Mode + Visual Trim Timeline
             int trimW = S(114);
             int audioW = contentW - (trimW * 2) - (colGap * 2);
 
@@ -809,22 +855,46 @@ namespace YtDlpSimple
             _txtConvTrimStart.Placeholder = "00:00";
             _txtConvTrimStart.Location = new Point(0, y);
             _txtConvTrimStart.Size = new Size(trimW, S(34));
+            _txtConvTrimStart.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
             _panelConvert.Controls.Add(_txtConvTrimStart);
 
             _txtConvTrimEnd = new StyledTextBox(false);
             _txtConvTrimEnd.Placeholder = "00:30";
             _txtConvTrimEnd.Location = new Point(trimW + colGap, y);
             _txtConvTrimEnd.Size = new Size(trimW, S(34));
+            _txtConvTrimEnd.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
             _panelConvert.Controls.Add(_txtConvTrimEnd);
 
             _cmbConvAudio = new CleanSelectBox();
             _cmbConvAudio.Location = new Point((trimW + colGap) * 2, y);
             _cmbConvAudio.Size = new Size(audioW, S(34));
             _panelConvert.Controls.Add(_cmbConvAudio);
-            y += S(48);
+            y += S(40);
 
-            // Action buttons
-            int btnOpenW = S(124);
+            _convTrimSlider = new RangeTrimSlider();
+            _convTrimSlider.Location = new Point(0, y);
+            _convTrimSlider.Size = new Size(contentW, S(36));
+            _convTrimSlider.RangeChanged += delegate
+            {
+                if (_syncingConvTrim) return;
+                _syncingConvTrim = true;
+                if (_convTrimSlider.IsFullRange)
+                {
+                    _txtConvTrimStart.Text = "";
+                    _txtConvTrimEnd.Text = "";
+                }
+                else
+                {
+                    _txtConvTrimStart.Text = RangeTrimSlider.FormatTimecode(_convTrimSlider.StartSeconds);
+                    _txtConvTrimEnd.Text = RangeTrimSlider.FormatTimecode(_convTrimSlider.EndSeconds);
+                }
+                _syncingConvTrim = false;
+            };
+            _panelConvert.Controls.Add(_convTrimSlider);
+            y += S(44);
+
+            // Action buttons (primary CTA + compact open-folder icon)
+            int btnOpenW = S(42);
             _btnConvert = new PillButton();
             _btnConvert.Text = "CONVERTER ARQUIVO";
             _btnConvert.ButtonStyle = PillButtonStyle.Accent;
@@ -838,9 +908,7 @@ namespace YtDlpSimple
             };
             _panelConvert.Controls.Add(_btnConvert);
 
-            _btnOpenConvFolder = new PillButton();
-            _btnOpenConvFolder.Text = "Abrir pasta";
-            _btnOpenConvFolder.ButtonStyle = PillButtonStyle.Secondary;
+            _btnOpenConvFolder = new IconButton(IconKind.FolderOpen, "Abrir pasta de saída");
             _btnOpenConvFolder.Location = new Point(_btnConvert.Right + gap, y);
             _btnOpenConvFolder.Size = new Size(btnOpenW, S(42));
             _btnOpenConvFolder.Click += delegate
@@ -851,6 +919,7 @@ namespace YtDlpSimple
                 OpenExplorerDir(dir);
             };
             _panelConvert.Controls.Add(_btnOpenConvFolder);
+            tip.SetToolTip(_btnOpenConvFolder, "Abrir pasta de saída no Explorer");
 
             _panelConvert.Height = y + S(44);
             _mainCard.Controls.Add(_panelConvert);
@@ -876,7 +945,7 @@ namespace YtDlpSimple
 
         private void ReflowLayout()
         {
-            int margin = S(22);
+            int margin = S(20);
             int cardPad = S(18);
             int cardW = S(616);
             int contentW = cardW - (cardPad * 2);
@@ -936,9 +1005,9 @@ namespace YtDlpSimple
             _cmbQuality.Location = new Point(formatW + halfGap, dy);
             dy += _cmbFormat.Height + S(10);
 
-            _chkPlaylist.Location = new Point(0, dy + S(2));
+            _chkPlaylist.Location = new Point(0, dy + S(4));
             _btnToggleAdvanced.Location = new Point(contentW - _btnToggleAdvanced.Width, dy);
-            dy += S(30);
+            dy += S(34);
 
             _panelAdvanced.Visible = _advancedExpanded;
             if (_advancedExpanded)
@@ -948,7 +1017,7 @@ namespace YtDlpSimple
             }
             else
             {
-                dy += S(4);
+                dy += S(2);
             }
 
             _btnDownload.Location = new Point(0, dy);
@@ -968,7 +1037,7 @@ namespace YtDlpSimple
 
             _lblStatus.Location = new Point(margin, fy + S(2));
             _btnToggleLog.Location = new Point(margin + cardW - _btnToggleLog.Width, fy);
-            fy += S(28);
+            fy += S(30);
 
             _txtLog.Visible = _logExpanded;
             if (_logExpanded)
@@ -978,13 +1047,57 @@ namespace YtDlpSimple
             }
             else
             {
-                fy += S(8);
+                fy += S(10);
             }
 
             if (ClientSize.Width != cardW + (margin * 2) || ClientSize.Height != fy)
             {
                 ClientSize = new Size(cardW + (margin * 2), fy);
             }
+        }
+
+        private void SyncDlTrimSliderFromText()
+        {
+            if (_syncingDlTrim || _dlTrimSlider == null) return;
+            _syncingDlTrim = true;
+            double s = ToolManager.ParseTimecodeSeconds(_txtDlTrimStart.Text);
+            double e = ToolManager.ParseTimecodeSeconds(_txtDlTrimEnd.Text);
+            _dlTrimSlider.SetRangeFromSeconds(s < 0 ? 0 : s, e <= 0 ? _dlTrimSlider.DurationSeconds : e);
+            _syncingDlTrim = false;
+        }
+
+        private void SyncConvTrimSliderFromText()
+        {
+            if (_syncingConvTrim || _convTrimSlider == null) return;
+            _syncingConvTrim = true;
+            double s = ToolManager.ParseTimecodeSeconds(_txtConvTrimStart.Text);
+            double e = ToolManager.ParseTimecodeSeconds(_txtConvTrimEnd.Text);
+            _convTrimSlider.SetRangeFromSeconds(s < 0 ? 0 : s, e <= 0 ? _convTrimSlider.DurationSeconds : e);
+            _syncingConvTrim = false;
+        }
+
+        private void ProbeFirstConvertFileDuration()
+        {
+            if (_convInputFiles.Count == 0) return;
+            string firstFile = _convInputFiles[0];
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                double dur = ToolManager.ProbeDurationSeconds(firstFile);
+                if (dur > 0)
+                {
+                    RunOnUi(delegate
+                    {
+                        if (_convInputFiles.Count > 0 && _convInputFiles[0] == firstFile)
+                        {
+                            _syncingConvTrim = true;
+                            _convTrimSlider.SetDuration(dur, true);
+                            _txtConvTrimStart.Text = "";
+                            _txtConvTrimEnd.Text = "";
+                            _syncingConvTrim = false;
+                        }
+                    });
+                }
+            });
         }
 
         private CrispLabel CreateSectionLabel(string text, int x, int y)
@@ -1227,18 +1340,20 @@ namespace YtDlpSimple
             {
                 _txtConvFiles.Text = _convInputFiles[0];
                 _btnConvert.Text = "CONVERTER ARQUIVO";
+                ProbeFirstConvertFileDuration();
             }
             else
             {
                 _txtConvFiles.Text = string.Format("{0} arquivos na fila ({1}, ...)", _convInputFiles.Count, Path.GetFileName(_convInputFiles[0]));
                 _btnConvert.Text = string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count);
+                ProbeFirstConvertFileDuration();
             }
         }
 
         private void ToggleLogPanel()
         {
             _logExpanded = !_logExpanded;
-            _btnToggleLog.Text = _logExpanded ? "Ocultar detalhes" : "Ver detalhes";
+            _btnToggleLog.IsActive = _logExpanded;
             ReflowLayout();
         }
 
@@ -1582,7 +1697,7 @@ namespace YtDlpSimple
                     }
                     else
                     {
-                        _progressBar.FillColor = BrandTheme.Success;
+                        _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("PRONTO", BrandTheme.Success);
                         SetStatus("yt-dlp e FFmpeg prontos para uso!", false);
@@ -1703,7 +1818,7 @@ namespace YtDlpSimple
 
                     if (code == 0)
                     {
-                        _progressBar.FillColor = BrandTheme.Success;
+                        _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("PRONTO", BrandTheme.Success);
                         SetStatus(string.IsNullOrEmpty(lastLine) ? "yt-dlp atualizado!" : lastLine, false);
@@ -1789,7 +1904,14 @@ namespace YtDlpSimple
                     {
                         int count;
                         string title;
-                        List<QualityOption> streams = ParseYtDlpJsonFormats(stdout, out title, out count);
+                        double durationSec;
+                        List<QualityOption> streams = ParseYtDlpJsonFormats(stdout, out title, out count, out durationSec);
+                        if (durationSec > 0)
+                        {
+                            _syncingDlTrim = true;
+                            _dlTrimSlider.SetDuration(durationSec, true);
+                            _syncingDlTrim = false;
+                        }
                         ResetQualityPresets();
                         if (streams.Count > 0)
                         {
@@ -1968,7 +2090,7 @@ namespace YtDlpSimple
                     }
                     else if (failed == 0)
                     {
-                        _progressBar.FillColor = BrandTheme.Success;
+                        _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
                         SetStatus(urls.Count > 1 ? string.Format("Fila concluída ({0} baixados)!", succeeded) : "Download concluído!", false);
@@ -2187,7 +2309,7 @@ namespace YtDlpSimple
                     }
                     else if (failed == 0)
                     {
-                        _progressBar.FillColor = BrandTheme.Success;
+                        _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
                         SetStatus(filesSnapshot.Count > 1
@@ -2284,6 +2406,7 @@ namespace YtDlpSimple
             _cmbConvRot.Enabled = !busy;
             _txtConvTrimStart.Enabled = !busy;
             _txtConvTrimEnd.Enabled = !busy;
+            _convTrimSlider.Enabled = !busy;
             _cmbConvAudio.Enabled = !busy;
 
             if (canCancel)
@@ -2325,10 +2448,11 @@ namespace YtDlpSimple
             else action();
         }
 
-        private List<QualityOption> ParseYtDlpJsonFormats(string json, out string title, out int totalCount)
+        private List<QualityOption> ParseYtDlpJsonFormats(string json, out string title, out int totalCount, out double durationSec)
         {
             title = "";
             totalCount = 0;
+            durationSec = 0;
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             serializer.MaxJsonLength = int.MaxValue;
             Dictionary<string, object> root = serializer.DeserializeObject(json) as Dictionary<string, object>;
@@ -2336,6 +2460,7 @@ namespace YtDlpSimple
             if (root == null) return result;
 
             title = GetDictString(root, "title");
+            durationSec = GetDictDouble(root, "duration");
             object[] formatsObj = root.ContainsKey("formats") ? root["formats"] as object[] : null;
             if (formatsObj == null) return result;
 

@@ -13,7 +13,7 @@ if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | O
 if (-not (Test-Path $assetsDir)) { New-Item -ItemType Directory -Path $assetsDir | Out-Null }
 
 $fontFile = Join-Path $assetsDir "Urbanist-Black.ttf"
-$logoSvgFile = Join-Path $assetsDir "SegundoAto_Negativo_Alt.svg"
+$logoSvgFile = Join-Path $assetsDir "SegundoAto_Negativo.svg"
 $icoFile = Join-Path $assetsDir "segundoato.ico"
 
 # Generate crisp multi-size Windows .ico from official Segundo Ato vector mark (logo2ato.svg)
@@ -168,7 +168,7 @@ if (Test-Path $fontFile) {
     $cscArgs += "/resource:$fontFile,Urbanist-Black.ttf"
 }
 if (Test-Path $logoSvgFile) {
-    $cscArgs += "/resource:$logoSvgFile,SegundoAto_Negativo_Alt.svg"
+    $cscArgs += "/resource:$logoSvgFile,SegundoAto_Negativo.svg"
 }
 
 $cscArgs += $srcFiles

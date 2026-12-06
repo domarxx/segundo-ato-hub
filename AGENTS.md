@@ -21,15 +21,15 @@
   ```
 
 ## 3. Arquitetura e Arquivos
-- `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer` (bloom radial discreto, vidro canelado `-34°`, vinheta profunda, grão fino e composição de `GlassPanel` cards), `MotionEase` (curvas `--ease-out`, `--ease-drawer` e `stretch/compress`), `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` display + `Segoe UI` / `Segoe UI Semibold` TrueType nativo sem serrilhado + `SegundoAto_Negativo_Alt.svg`).
-- `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel` (`.crm-surface`), `CrispLabel` (sem franja RGB), `BrandHeader` (logo oficial com rotação contínua de 5s + badge de status em 3 canais), `ElasticSegmentedControl` (réplica 1:1 do `CrmElasticSegmented`), `PillButton` (`scale(0.97)` + `NoWrap`), `StyledTextBox` (com estado `HasError`), `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
-- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker` (verifica Releases + fallback Tags SemVer no GitHub `domarxx/segundo-ato-ytdlp-simple`), `UpdateAvailableForm`, `ToolManager` (resolução de binários, `ProbeDurationSeconds`, `BuildYtDlpArguments`, `BuildFfmpegArguments`, `BuildUniqueOutputPath`) e `DependencyPromptForm`.
-- `src/Program.cs` — Entry point (`Program`) e `MainForm` com abas **Baixar** e **Converter**, auto-verificação de nova versão no GitHub com auto-update 1-clique (validação de cabeçalho PE `MZ` + substituição segura via `cmd`), drag-and-drop global, modo lote, painel avançado recolhível, progresso em tempo real e log colapsável.
+- `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` display + `Segoe UI` / `Segoe UI Semibold` TrueType + logo horizontal 1 linha `SegundoAto_Negativo.svg`).
+- `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel`, `CrispLabel`, `BrandHeader` (frameless com logo 1 linha + `YTDLP SIMPLE · v2.5.0` + arraste da janela + botões integrados minimizar/fechar + badge 3 canais), `ElasticSegmentedControl`, `IconButton` (ícones vetoriais com tooltip), `RangeTrimSlider` (timeline visual de corte com 2 alças arrastáveis), `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` (vermelho Segundo Ato) e `NativeFolderDialog`.
+- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, `UpdateAvailableForm`, `ToolManager` e `DependencyPromptForm`.
+- `src/Program.cs` — Entry point (`Program`) e `MainForm` frameless com cantos arredondados nativos (`DWMWCP_ROUND`), abas **Baixar** e **Converter**, sliders visuais de corte sincronizados com `ffprobe`/`yt-dlp`, botões de ícone, auto-update 1-clique e drag-and-drop global.
 - `assets/Urbanist-Black.ttf` — Fonte display oficial (embutida via `/resource:`).
-- `assets/SegundoAto_Negativo_Alt.svg` — Logotipo oficial do header do Site Segundo Ato (embutido via `/resource:`).
+- `assets/SegundoAto_Negativo.svg` — Logotipo oficial horizontal (1 linha) da Segundo Ato (embutido via `/resource:`).
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
-- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~190 KB).
-- `VERSION` — Versão atual SemVer (`2.4.1`).
+- `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~203 KB).
+- `VERSION` — Versão atual SemVer (`2.5.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

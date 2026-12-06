@@ -482,10 +482,13 @@ namespace YtDlpSimple
 
         private static List<GraphicsPath> _officialLogoWhitePaths = new List<GraphicsPath>();
         private static GraphicsPath _officialLogoRedMarkPath = null;
-        public const float OfficialLogoViewW = 834.59f;
-        public const float OfficialLogoViewH = 302.85f;
-        public const float OfficialLogoPivotX = 777.9f;
-        public const float OfficialLogoPivotY = 87.9f;
+        // Official horizontal 1-line SegundoAto_Negativo.svg (viewBox="468 449 990 152")
+        public const float OfficialLogoViewX = 468f;
+        public const float OfficialLogoViewY = 449f;
+        public const float OfficialLogoViewW = 990f;
+        public const float OfficialLogoViewH = 152f;
+        private static float _officialLogoPivotX = 1123.5f;
+        private static float _officialLogoPivotY = 523.5f;
 
         private static bool _initialized = false;
 
@@ -533,10 +536,11 @@ namespace YtDlpSimple
             }
             catch { }
 
+            // Load official horizontal 1-line SegundoAto_Negativo.svg from embedded resource
             try
             {
                 Assembly asm = Assembly.GetExecutingAssembly();
-                using (Stream stream = asm.GetManifestResourceStream("SegundoAto_Negativo_Alt.svg"))
+                using (Stream stream = asm.GetManifestResourceStream("SegundoAto_Negativo.svg"))
                 {
                     if (stream != null)
                     {
@@ -548,10 +552,20 @@ namespace YtDlpSimple
                             if (node.Attributes == null || node.Attributes["d"] == null) continue;
                             string d = node.Attributes["d"].Value;
                             string cls = node.Attributes["class"] != null ? node.Attributes["class"].Value : "";
-                            bool isRedMark = (cls == "st1") || (node.ParentNode != null && node.ParentNode.Attributes != null && node.ParentNode.Attributes["id"] != null && node.ParentNode.Attributes["id"].Value == "o1");
+                            string id = node.Attributes["id"] != null ? node.Attributes["id"].Value : "";
+                            bool isRedMark = (cls == "st5") || (id.IndexOf("logo", StringComparison.OrdinalIgnoreCase) >= 0);
                             GraphicsPath gp = SvgPathParser.Parse(d);
-                            if (isRedMark) _officialLogoRedMarkPath = gp;
-                            else _officialLogoWhitePaths.Add(gp);
+                            if (isRedMark)
+                            {
+                                _officialLogoRedMarkPath = gp;
+                                RectangleF b = gp.GetBounds();
+                                _officialLogoPivotX = b.X + (b.Width / 2f);
+                                _officialLogoPivotY = b.Y + (b.Height / 2f);
+                            }
+                            else
+                            {
+                                _officialLogoWhitePaths.Add(gp);
+                            }
                         }
                     }
                 }
@@ -606,6 +620,7 @@ namespace YtDlpSimple
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TranslateTransform(x, y);
             g.ScaleTransform(scale, scale);
+            g.TranslateTransform(-OfficialLogoViewX, -OfficialLogoViewY);
 
             using (SolidBrush whiteBrush = new SolidBrush(BrandTheme.Foreground))
             {
@@ -616,9 +631,9 @@ namespace YtDlpSimple
             }
 
             GraphicsState markState = g.Save();
-            g.TranslateTransform(OfficialLogoPivotX, OfficialLogoPivotY);
+            g.TranslateTransform(_officialLogoPivotX, _officialLogoPivotY);
             g.RotateTransform(markAngleDeg);
-            g.TranslateTransform(-OfficialLogoPivotX, -OfficialLogoPivotY);
+            g.TranslateTransform(-_officialLogoPivotX, -_officialLogoPivotY);
             using (SolidBrush redBrush = new SolidBrush(BrandTheme.Accent))
             {
                 g.FillPath(redBrush, _officialLogoRedMarkPath);
