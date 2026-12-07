@@ -20,7 +20,7 @@ jobs:
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
-          Copy-Item "dist\Segundo Ato YTDLP Simple.exe" "dist\Segundo-Ato-YTDLP-Simple.exe" -Force
+          Copy-Item "dist\Segundo Ato Hub.exe" "dist\Segundo-Ato-Hub.exe" -Force
 
       - name: Create or update GitHub Release
         shell: pwsh
@@ -28,18 +28,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v" + (Get-Content "VERSION" -Raw).Trim() }
-          $asset = "dist\Segundo-Ato-YTDLP-Simple.exe"
-          $notes = @"
-          Executável portátil para Windows 10/11 — basta baixar **Segundo-Ato-YTDLP-Simple.exe** abaixo e executar (não requer instalação).
+          $asset = "dist\Segundo-Ato-Hub.exe"
+          $notes = @'
+          Executável portátil para Windows 10/11 — basta baixar **Segundo-Ato-Hub.exe** abaixo e executar (não requer instalação).
 
           ### Principais recursos
-          - **Aba Baixar (yt-dlp):** suporte a mais de 1.000 sites (YouTube, Instagram, TikTok, X, Vimeo, Twitch, SoundCloud e mais), seleção de formato/qualidade/streams, fila em lote, corte visual por timeline, legendas, cookies do navegador, SponsorBlock e metadados.
-          - **Aba Converter (FFmpeg):** conversão de vídeo e áudio com drag-and-drop (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, MP3/WAV/FLAC/M4A/OPUS/OGG), chips rápidos de qualidade, normalização/mudo, rotação, FPS e corte visual.
-          - **Aba Drive (rclone):** cópia rápida e retomável de pastas gigantes ou arquivos do Google Drive (públicos e privados via OAuth somente-leitura), estimativa rápida de peso/arquivos/espaço em disco antes de baixar e conexões paralelas (`2x`–`12x`).
-          - **Auto-setup e Auto-update:** baixa ``yt-dlp``, ``FFmpeg`` e ``rclone`` (sob demanda) mediante confirmação e avisa automaticamente quando houver novas versões.
+          - **Aba Baixar (`yt-dlp`):** suporte a mais de 1.000 sites (YouTube, Instagram, TikTok, X, Vimeo, Twitch, SoundCloud e mais), seleção de formato/qualidade/streams, fila em lote, corte visual por timeline, legendas, cookies do navegador, SponsorBlock e metadados.
+          - **Aba Converter (`FFmpeg`):** conversão de vídeo e áudio com drag-and-drop (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, MP3/WAV/FLAC/M4A/OPUS/OGG), chips rápidos de qualidade, normalização/mudo, rotação, FPS e corte visual.
+          - **Aba Drive (`rclone`):** cópia retomável **Drive → PC**, **Drive → Drive (nuvem → nuvem)** e upload **PC → Drive** (inclusive arrastando pastas do Explorer), leitura automática de nomes e peso total em segundo plano, opção **Manter pasta / Só arquivos**, verificação de integridade MD5 (`rclone check`) e auto-recuperação da porta `53682` no Windows 11.
+          - **Auto-setup, migração e Auto-update:** baixa `yt-dlp`, `FFmpeg` e `rclone` (sob demanda) mediante confirmação, migra automaticamente configurações antigas do `YTDlpSimple` e avisa quando houver novas versões.
 
           > **Nota (Windows SmartScreen):** por ser open-source sem certificado pago de assinatura digital, o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução — clique em **Mais informações → Executar assim mesmo**.
-          "@
+          '@
 
           $exists = $false
           try {
@@ -51,7 +51,7 @@ jobs:
             gh release upload $tag $asset --clobber
           } else {
             gh release create $tag $asset `
-              --title "Segundo Ato YTDLP Simple $tag" `
+              --title "Segundo Ato Hub $tag" `
               --notes $notes `
               --latest
           }

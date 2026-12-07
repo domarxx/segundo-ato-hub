@@ -17,12 +17,12 @@ namespace YtDlpSimple
 {
     static class AppInfo
     {
-        public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.8.0";
+        public const string Name = "Segundo Ato Hub";
+        public const string Version = "3.0.0";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
-        public const string RepoName = "segundo-ato-ytdlp-simple";
-        public const string RepoUrl = "https://github.com/domarxx/segundo-ato-ytdlp-simple";
+        public const string RepoName = "segundo-ato-hub";
+        public const string RepoUrl = "https://github.com/domarxx/segundo-ato-hub";
     }
 
     class AppUpdateInfo
@@ -153,7 +153,7 @@ namespace YtDlpSimple
 
         private static string BuildRawExeUrlForTag(string tag)
         {
-            return string.Format("https://github.com/{0}/{1}/raw/refs/tags/{2}/dist/Segundo%20Ato%20YTDLP%20Simple.exe",
+            return string.Format("https://github.com/{0}/{1}/raw/refs/tags/{2}/dist/Segundo%20Ato%20Hub.exe",
                 AppInfo.RepoOwner, AppInfo.RepoName, Uri.EscapeDataString(tag));
         }
 
@@ -165,7 +165,7 @@ namespace YtDlpSimple
                 req.Method = "GET";
                 req.Timeout = 6000;
                 req.ReadWriteTimeout = 6000;
-                req.UserAgent = "SegundoAto-YTDLPSimple/" + AppInfo.Version;
+                req.UserAgent = "SegundoAto-Hub/" + AppInfo.Version;
                 req.Accept = "application/vnd.github+json";
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
@@ -319,11 +319,22 @@ namespace YtDlpSimple
         public string RotationKey;  // none, cw90, ccw90, rot180
     }
 
+    enum RcloneTransferMode
+    {
+        DriveToPc,
+        DriveToDrive,
+        PcToDrive
+    }
+
     class RcloneJobOptions
     {
-        public string DriveId;
+        public RcloneTransferMode Mode;
+        public string SourceDriveId;
+        public string SourceLocalPath;
         public bool IsSingleFile;
         public string DestinationFolder;
+        public string DestinationDriveId;
+        public string SubfolderName;
         public int Transfers;
         public string BwLimit;
     }
@@ -344,7 +355,50 @@ namespace YtDlpSimple
 
         public static string AppDataDir
         {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SegundoAtoHub"); }
+        }
+
+        public static string LegacyAppDataDir
+        {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTDlpSimple"); }
+        }
+
+        public static void MigrateLegacyAppDataIfNeeded()
+        {
+            try
+            {
+                string legacy = LegacyAppDataDir;
+                string current = AppDataDir;
+                if (!Directory.Exists(legacy) || Directory.Exists(current)) return;
+
+                try
+                {
+                    Directory.Move(legacy, current);
+                    return;
+                }
+                catch { }
+
+                Directory.CreateDirectory(current);
+                foreach (string name in new string[] { "config.txt", "rclone.conf" })
+                {
+                    string src = Path.Combine(legacy, name);
+                    if (File.Exists(src))
+                    {
+                        try { File.Copy(src, Path.Combine(current, name), true); } catch { }
+                    }
+                }
+                string legacyBin = Path.Combine(legacy, "bin");
+                if (Directory.Exists(legacyBin))
+                {
+                    string newBin = Path.Combine(current, "bin");
+                    Directory.CreateDirectory(newBin);
+                    foreach (string f in Directory.GetFiles(legacyBin))
+                    {
+                        try { File.Copy(f, Path.Combine(newBin, Path.GetFileName(f)), true); } catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         public static string LocalBinDir
@@ -395,12 +449,188 @@ namespace YtDlpSimple
             catch { return false; }
         }
 
+        public static bool IsRcloneDriveReadOnly()
+        {
+            try
+            {
+                if (!File.Exists(RcloneConfigPath)) return false;
+                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
+                return txt.IndexOf("drive.readonly", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch { return false; }
+        }
+
         public static void DisconnectRcloneDrive()
         {
             try { if (File.Exists(RcloneConfigPath)) File.Delete(RcloneConfigPath); } catch { }
         }
 
+        public static string FetchConnectedDriveEmail()
+        {
+            string email = TryQueryGoogleDriveEmailFromConf();
+            if (!string.IsNullOrEmpty(email)) return email;
+
+            if (RefreshRcloneTokenOnce()) return TryQueryGoogleDriveEmailFromConf();
+            return "";
+        }
+
+        public static string FetchGoogleDriveItemName(string itemId)
+        {
+            long ignoredSize;
+            return FetchGoogleDriveItemMeta(itemId, out ignoredSize);
+        }
+
+        public static string FetchGoogleDriveItemMeta(string itemId, out long fileSizeBytes)
+        {
+            fileSizeBytes = -1;
+            if (string.IsNullOrWhiteSpace(itemId)) return "";
+            string name = TryQueryGoogleDriveItemMetaFromConf(itemId, out fileSizeBytes);
+            if (!string.IsNullOrEmpty(name)) return name;
+
+            if (RefreshRcloneTokenOnce()) return TryQueryGoogleDriveItemMetaFromConf(itemId, out fileSizeBytes);
+            return "";
+        }
+
+        public static string SanitizeFolderName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            char[] invalid = Path.GetInvalidFileNameChars();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                bool bad = (c == '/' || c == '\\' || c == ':');
+                if (!bad)
+                {
+                    for (int j = 0; j < invalid.Length; j++)
+                    {
+                        if (c == invalid[j]) { bad = true; break; }
+                    }
+                }
+                sb.Append(bad ? '_' : c);
+            }
+            return sb.ToString().Trim().TrimEnd('.');
+        }
+
+        private static bool RefreshRcloneTokenOnce()
+        {
+            string rcloneExe = GetRclonePath();
+            if (string.IsNullOrEmpty(rcloneExe) || !File.Exists(RcloneConfigPath)) return false;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(rcloneExe, "about gdrive: --json --config " + QuoteArg(RcloneConfigPath));
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    if (p != null) p.WaitForExit(8000);
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static string ReadAccessTokenFromConf()
+        {
+            try
+            {
+                if (!File.Exists(RcloneConfigPath)) return "";
+                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
+                Match m = Regex.Match(txt, "\"access_token\"\\s*:\\s*\"([^\"]+)\"");
+                return m.Success ? m.Groups[1].Value : "";
+            }
+            catch { return ""; }
+        }
+
+        private static string TryQueryGoogleDriveItemMetaFromConf(string itemId, out long fileSizeBytes)
+        {
+            fileSizeBytes = -1;
+            try
+            {
+                string token = ReadAccessTokenFromConf();
+                if (string.IsNullOrEmpty(token)) return "";
+
+                string url = "https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(itemId) + "?fields=name,size&supportsAllDrives=true";
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Headers["Authorization"] = "Bearer " + token;
+                req.UserAgent = "SegundoAto-Hub/" + AppInfo.Version;
+                req.Timeout = 6000;
+                req.ReadWriteTimeout = 6000;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream st = resp.GetResponseStream())
+                using (StreamReader sr = new StreamReader(st, Encoding.UTF8))
+                {
+                    string json = sr.ReadToEnd();
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                    if (root != null)
+                    {
+                        if (root.ContainsKey("size") && root["size"] != null)
+                        {
+                            long sz;
+                            if (long.TryParse(root["size"].ToString(), out sz) && sz >= 0) fileSizeBytes = sz;
+                        }
+                        if (root.ContainsKey("name") && root["name"] != null)
+                        {
+                            return root["name"].ToString().Trim();
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string TryQueryGoogleDriveEmailFromConf()
+        {
+            try
+            {
+                string token = ReadAccessTokenFromConf();
+                if (string.IsNullOrEmpty(token)) return "";
+
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)");
+                req.Method = "GET";
+                req.Headers["Authorization"] = "Bearer " + token;
+                req.UserAgent = "SegundoAto-Hub/" + AppInfo.Version;
+                req.Timeout = 6000;
+                req.ReadWriteTimeout = 6000;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream st = resp.GetResponseStream())
+                using (StreamReader sr = new StreamReader(st, Encoding.UTF8))
+                {
+                    string json = sr.ReadToEnd();
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                    if (root != null && root.ContainsKey("user"))
+                    {
+                        Dictionary<string, object> user = root["user"] as Dictionary<string, object>;
+                        if (user != null && user.ContainsKey("emailAddress") && user["emailAddress"] != null)
+                        {
+                            return user["emailAddress"].ToString().Trim();
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
         public static bool ParseGoogleDriveLink(string input, out string id, out bool isFile)
+        {
+            if (TryParseGoogleDriveUrlStrict(input, out id, out isFile)) return true;
+            if (!string.IsNullOrWhiteSpace(input) && Regex.IsMatch(input.Trim(), @"^[A-Za-z0-9_-]{15,80}$"))
+            {
+                id = input.Trim();
+                isFile = false;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryParseGoogleDriveUrlStrict(string input, out string id, out bool isFile)
         {
             id = "";
             isFile = false;
@@ -423,19 +653,15 @@ namespace YtDlpSimple
                 return true;
             }
 
-            Match mQuery = Regex.Match(s, @"[?&]id=([A-Za-z0-9_-]{10,})", RegexOptions.IgnoreCase);
-            if (mQuery.Success)
+            if (s.IndexOf("drive.google.com", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                id = mQuery.Groups[1].Value;
-                isFile = (s.IndexOf("/uc", StringComparison.OrdinalIgnoreCase) >= 0);
-                return true;
-            }
-
-            if (Regex.IsMatch(s, @"^[A-Za-z0-9_-]{15,80}$"))
-            {
-                id = s;
-                isFile = false;
-                return true;
+                Match mQuery = Regex.Match(s, @"[?&]id=([A-Za-z0-9_-]{10,})", RegexOptions.IgnoreCase);
+                if (mQuery.Success)
+                {
+                    id = mQuery.Groups[1].Value;
+                    isFile = (s.IndexOf("/uc", StringComparison.OrdinalIgnoreCase) >= 0);
+                    return true;
+                }
             }
 
             return false;
@@ -443,13 +669,13 @@ namespace YtDlpSimple
 
         public static string BuildRcloneConnectArgs()
         {
-            return "config create gdrive drive scope drive.readonly --config " + QuoteArg(RcloneConfigPath);
+            return "config create gdrive drive scope drive --no-output --config " + QuoteArg(RcloneConfigPath);
         }
 
         public static string BuildRcloneSizeArgs(string folderId)
         {
             return "size --json --fast-list --config " + QuoteArg(RcloneConfigPath)
-                + " --drive-root-folder-id=" + QuoteArg(folderId) + " gdrive:";
+                + " " + QuoteArg("gdrive,root_folder_id=" + folderId + ":");
         }
 
         public static string BuildRcloneCopyArgs(RcloneJobOptions o)
@@ -458,7 +684,7 @@ namespace YtDlpSimple
             int transfers = o.Transfers > 0 ? o.Transfers : 4;
             int checkers = Math.Max(8, transfers * 2);
 
-            if (o.IsSingleFile)
+            if (o.IsSingleFile && o.Mode != RcloneTransferMode.PcToDrive)
             {
                 args.Add("backend copyid");
                 args.Add("--config");
@@ -467,22 +693,27 @@ namespace YtDlpSimple
                 args.Add("--stats-one-line");
                 args.Add("--stats-log-level=NOTICE");
                 args.Add("--drive-acknowledge-abuse");
-                if (!string.IsNullOrWhiteSpace(o.BwLimit))
+                if (o.Mode == RcloneTransferMode.DriveToDrive)
+                {
+                    args.Add("--drive-server-side-across-configs");
+                }
+                else if (!string.IsNullOrWhiteSpace(o.BwLimit))
                 {
                     args.Add("--bwlimit");
                     args.Add(QuoteArg(o.BwLimit.Trim()));
                 }
                 args.Add("gdrive:");
-                args.Add(QuoteArg(o.DriveId));
-                string destDir = o.DestinationFolder.TrimEnd('\\', '/') + "/";
-                args.Add(QuoteArg(destDir));
+                args.Add(QuoteArg(o.SourceDriveId));
+                string destTarget = o.Mode == RcloneTransferMode.DriveToDrive
+                    ? ("gdrive,root_folder_id=" + o.DestinationDriveId + ":/")
+                    : (o.DestinationFolder.TrimEnd('\\', '/') + "/");
+                args.Add(QuoteArg(destTarget));
                 return string.Join(" ", args.ToArray());
             }
 
             args.Add("copy");
             args.Add("--config");
             args.Add(QuoteArg(RcloneConfigPath));
-            args.Add("--drive-root-folder-id=" + QuoteArg(o.DriveId));
             args.Add("--transfers=" + transfers);
             args.Add("--checkers=" + checkers);
             args.Add("--fast-list");
@@ -490,14 +721,59 @@ namespace YtDlpSimple
             args.Add("--stats-one-line");
             args.Add("--stats-log-level=NOTICE");
             args.Add("--drive-acknowledge-abuse");
-            if (!string.IsNullOrWhiteSpace(o.BwLimit))
+            if (o.Mode == RcloneTransferMode.DriveToDrive)
+            {
+                args.Add("--drive-server-side-across-configs");
+            }
+            else if (!string.IsNullOrWhiteSpace(o.BwLimit))
             {
                 args.Add("--bwlimit");
                 args.Add(QuoteArg(o.BwLimit.Trim()));
             }
-            args.Add("gdrive:");
-            args.Add(QuoteArg(o.DestinationFolder));
+
+            string srcSpec, dstSpec;
+            BuildRcloneEndpoints(o, out srcSpec, out dstSpec);
+            args.Add(QuoteArg(srcSpec));
+            args.Add(QuoteArg(dstSpec));
             return string.Join(" ", args.ToArray());
+        }
+
+        public static string BuildRcloneCheckArgs(RcloneJobOptions o)
+        {
+            List<string> args = new List<string>();
+            args.Add("check");
+            args.Add("--config");
+            args.Add(QuoteArg(RcloneConfigPath));
+            args.Add("--one-way");
+            args.Add("--fast-list");
+            args.Add("--checkers=8");
+            args.Add("--drive-acknowledge-abuse");
+
+            string srcSpec, dstSpec;
+            BuildRcloneEndpoints(o, out srcSpec, out dstSpec);
+            args.Add(QuoteArg(srcSpec));
+            args.Add(QuoteArg(dstSpec));
+            return string.Join(" ", args.ToArray());
+        }
+
+        private static void BuildRcloneEndpoints(RcloneJobOptions o, out string srcSpec, out string dstSpec)
+        {
+            string sub = SanitizeFolderName(o.SubfolderName);
+            if (o.Mode == RcloneTransferMode.PcToDrive)
+            {
+                srcSpec = o.SourceLocalPath;
+                dstSpec = "gdrive,root_folder_id=" + o.DestinationDriveId + ":" + (string.IsNullOrEmpty(sub) ? "" : sub);
+            }
+            else if (o.Mode == RcloneTransferMode.DriveToDrive)
+            {
+                srcSpec = "gdrive,root_folder_id=" + o.SourceDriveId + ":";
+                dstSpec = "gdrive,root_folder_id=" + o.DestinationDriveId + ":" + (string.IsNullOrEmpty(sub) ? "" : sub);
+            }
+            else
+            {
+                srcSpec = "gdrive,root_folder_id=" + o.SourceDriveId + ":";
+                dstSpec = string.IsNullOrEmpty(sub) ? o.DestinationFolder : Path.Combine(o.DestinationFolder, sub);
+            }
         }
 
         public static long GetAvailableDiskSpace(string folderPath)
@@ -992,472 +1268,6 @@ namespace YtDlpSimple
             }
             sb.Append('"');
             return sb.ToString();
-        }
-    }
-
-    class DependencyPromptForm : Form, IBackdropHost
-    {
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
-        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        private const int DWMWA_CAPTION_COLOR = 35;
-        private Bitmap _backdrop;
-
-        public Bitmap GetBackdropBitmap()
-        {
-            if (_backdrop == null || _backdrop.Width != ClientSize.Width || _backdrop.Height != ClientSize.Height)
-            {
-                if (_backdrop != null) _backdrop.Dispose();
-                _backdrop = CrmBackdropRenderer.Render(Math.Max(16, ClientSize.Width), Math.Max(16, ClientSize.Height), true);
-            }
-            return _backdrop;
-        }
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            Bitmap bg = GetBackdropBitmap();
-            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
-            else base.OnPaintBackground(e);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && _backdrop != null) { _backdrop.Dispose(); _backdrop = null; }
-            base.Dispose(disposing);
-        }
-
-        public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, string targetDir)
-            : this(missingYtDlp, missingFfmpeg, false, targetDir)
-        {
-        }
-
-        public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, string targetDir)
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            SuspendLayout();
-            Text = AppInfo.Name + " · Componentes necessários";
-            Icon = BrandAssets.CreateWindowIcon();
-            BackColor = BrandTheme.Background;
-            ForeColor = BrandTheme.Foreground;
-            Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            KeyPreview = true;
-            KeyDown += delegate(object s, KeyEventArgs e)
-            {
-                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
-            };
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
-
-            int margin = 24;
-            int contentW = 472;
-            int fullW = contentW + (margin * 2);
-            bool onlyRclone = missingRclone && !missingYtDlp && !missingFfmpeg;
-            string headerTitle = onlyRclone ? "MOTOR RCLONE NECESSÁRIO" : "COMPONENTES NECESSÁRIOS";
-
-            GlassPanel topBar = new GlassPanel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(fullW, 56);
-            topBar.Paint += delegate(object s, PaintEventArgs e)
-            {
-                Graphics g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
-                {
-                    g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);
-                }
-                float cy = topBar.Height / 2f;
-                BrandAssets.DrawSegundoAtoMark(g, margin + 11f, cy, 22f, 0f, BrandTheme.Accent);
-                using (Font f = BrandAssets.CreateDisplayFont(11f))
-                using (SolidBrush br = new SolidBrush(BrandTheme.Foreground))
-                {
-                    SizeF sz = g.MeasureString(headerTitle, f);
-                    g.DrawString(headerTitle, f, br, margin + 30f, cy - sz.Height / 2f + 1f);
-                }
-                using (Pen div = new Pen(BrandTheme.BorderSubtle, 1f))
-                {
-                    g.DrawLine(div, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
-                }
-            };
-            Controls.Add(topBar);
-
-            int y = 72;
-
-            Label lblIntro = new Label();
-            lblIntro.Text = onlyRclone
-                ? "Para copiar pastas grandes do Google Drive com retomada automática e estimativa de tamanho, este aplicativo usa o motor open-source rclone."
-                : "Este aplicativo é apenas uma interface gráfica. Os motores responsáveis pelos downloads, conversões e Google Drive são projetos open-source oficiais.";
-            lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            lblIntro.ForeColor = BrandTheme.Foreground;
-            lblIntro.BackColor = Color.Transparent;
-            lblIntro.Location = new Point(margin, y);
-            lblIntro.Size = new Size(contentW, 54);
-            Controls.Add(lblIntro);
-
-            y += 62;
-
-            GlassPanel card = new GlassPanel();
-            card.DrawGlassCard = true;
-            card.CornerRadius = 10f;
-            card.Location = new Point(margin, y);
-            card.Padding = new Padding(14, 12, 14, 12);
-
-            int cyCard = 12;
-            Label lblCardTitle = new Label();
-            lblCardTitle.Text = "O QUE SERÁ BAIXADO AUTOMATICAMENTE:";
-            lblCardTitle.Font = BrandAssets.CreateBodyFont(7.6f, FontStyle.Bold);
-            lblCardTitle.ForeColor = BrandTheme.Accent;
-            lblCardTitle.BackColor = Color.Transparent;
-            lblCardTitle.AutoSize = true;
-            lblCardTitle.Location = new Point(14, cyCard);
-            card.Controls.Add(lblCardTitle);
-            cyCard += 22;
-
-            if (missingYtDlp)
-            {
-                Label l1 = new Label();
-                l1.Text = "• yt-dlp.exe (~23 MB) — motor principal de download";
-                l1.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
-                l1.ForeColor = BrandTheme.Foreground;
-                l1.BackColor = Color.Transparent;
-                l1.AutoSize = true;
-                l1.Location = new Point(14, cyCard);
-                card.Controls.Add(l1);
-                cyCard += 22;
-            }
-
-            if (missingFfmpeg)
-            {
-                Label l2 = new Label();
-                l2.Text = "• FFmpeg (~88 MB) — conversão de arquivos e junção de vídeo+áudio";
-                l2.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
-                l2.ForeColor = BrandTheme.Foreground;
-                l2.BackColor = Color.Transparent;
-                l2.AutoSize = true;
-                l2.Location = new Point(14, cyCard);
-                card.Controls.Add(l2);
-                cyCard += 22;
-            }
-
-            if (missingRclone)
-            {
-                Label l3 = new Label();
-                l3.Text = "• rclone.exe (~20 MB) — cópia rápida e retomável do Google Drive";
-                l3.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
-                l3.ForeColor = BrandTheme.Foreground;
-                l3.BackColor = Color.Transparent;
-                l3.AutoSize = true;
-                l3.Location = new Point(14, cyCard);
-                card.Controls.Add(l3);
-                cyCard += 22;
-            }
-
-            cyCard += 4;
-            Label lblDest = new Label();
-            lblDest.Text = "Salvo apenas em: " + targetDir + "\nNada é instalado no Windows nem alterado no sistema.";
-            lblDest.Font = BrandAssets.CreateBodyFont(8.0f, FontStyle.Regular);
-            lblDest.ForeColor = BrandTheme.MutedForeground;
-            lblDest.BackColor = Color.Transparent;
-            lblDest.Location = new Point(14, cyCard);
-            lblDest.Size = new Size(contentW - 28, 34);
-            card.Controls.Add(lblDest);
-            cyCard += 42;
-
-            card.Size = new Size(contentW, cyCard);
-            Controls.Add(card);
-
-            y += card.Height + 16;
-
-            Label lblLinksTitle = new Label();
-            lblLinksTitle.Text = "REPOSITÓRIOS OFICIAIS NO GITHUB (CONFIRA ANTES DE INSTALAR):";
-            lblLinksTitle.Font = BrandAssets.CreateBodyFont(7.5f, FontStyle.Bold);
-            lblLinksTitle.ForeColor = BrandTheme.MutedForeground;
-            lblLinksTitle.BackColor = Color.Transparent;
-            lblLinksTitle.AutoSize = true;
-            lblLinksTitle.Location = new Point(margin, y);
-            Controls.Add(lblLinksTitle);
-            y += 20;
-
-            if (missingYtDlp)
-            {
-                Controls.Add(CreateGithubLink("yt-dlp  →  " + ToolManager.YtDlpRepoUrl, ToolManager.YtDlpRepoUrl, margin, y));
-                y += 22;
-            }
-            if (missingFfmpeg)
-            {
-                Controls.Add(CreateGithubLink("FFmpeg  →  " + ToolManager.FfmpegRepoUrl, ToolManager.FfmpegRepoUrl, margin, y));
-                y += 22;
-            }
-            if (missingRclone)
-            {
-                Controls.Add(CreateGithubLink("rclone  →  " + ToolManager.RcloneRepoUrl, ToolManager.RcloneRepoUrl, margin, y));
-                y += 22;
-            }
-
-            y += 12;
-
-            int gap = 10;
-            int cancelW = 132;
-            int okW = contentW - cancelW - gap;
-
-            PillButton btnOk = new PillButton();
-            btnOk.Text = "OK, BAIXAR AGORA";
-            btnOk.ButtonStyle = PillButtonStyle.Accent;
-            btnOk.UseDisplayFont = true;
-            btnOk.Location = new Point(margin, y);
-            btnOk.Size = new Size(okW, 42);
-            btnOk.Click += delegate { DialogResult = DialogResult.OK; Close(); };
-            Controls.Add(btnOk);
-
-            PillButton btnCancel = new PillButton();
-            btnCancel.Text = "Desistir";
-            btnCancel.ButtonStyle = PillButtonStyle.Secondary;
-            btnCancel.Location = new Point(margin + okW + gap, y);
-            btnCancel.Size = new Size(cancelW, 42);
-            btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnCancel);
-
-            ClientSize = new Size(fullW, y + 42 + 22);
-            ResumeLayout(true);
-            PerformAutoScale();
-        }
-
-        private static LinkLabel CreateGithubLink(string text, string url, int x, int y)
-        {
-            LinkLabel lnk = new LinkLabel();
-            lnk.Text = text;
-            lnk.Font = BrandAssets.CreateBodyFont(8.5f, FontStyle.Regular);
-            lnk.LinkColor = BrandTheme.Accent;
-            lnk.ActiveLinkColor = BrandTheme.Foreground;
-            lnk.VisitedLinkColor = BrandTheme.Accent;
-            lnk.BackColor = Color.Transparent;
-            lnk.AutoSize = true;
-            lnk.Location = new Point(x, y);
-            lnk.LinkClicked += delegate
-            {
-                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
-            };
-            return lnk;
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            try
-            {
-                int useDark = 1;
-                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
-                int captionColor = 0x000A0A0A;
-                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
-            }
-            catch { }
-        }
-    }
-
-    class UpdateAvailableForm : Form, IBackdropHost
-    {
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
-        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        private const int DWMWA_CAPTION_COLOR = 35;
-        private Bitmap _backdrop;
-
-        public bool UserChoseOpenGithubOnly { get; private set; }
-
-        public Bitmap GetBackdropBitmap()
-        {
-            if (_backdrop == null || _backdrop.Width != ClientSize.Width || _backdrop.Height != ClientSize.Height)
-            {
-                if (_backdrop != null) _backdrop.Dispose();
-                _backdrop = CrmBackdropRenderer.Render(Math.Max(16, ClientSize.Width), Math.Max(16, ClientSize.Height), true);
-            }
-            return _backdrop;
-        }
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            Bitmap bg = GetBackdropBitmap();
-            if (bg != null) e.Graphics.DrawImageUnscaled(bg, 0, 0);
-            else base.OnPaintBackground(e);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && _backdrop != null) { _backdrop.Dispose(); _backdrop = null; }
-            base.Dispose(disposing);
-        }
-
-        public UpdateAvailableForm(AppUpdateInfo info)
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            SuspendLayout();
-            Text = AppInfo.Name + " · Nova versão disponível";
-            Icon = BrandAssets.CreateWindowIcon();
-            BackColor = BrandTheme.Background;
-            ForeColor = BrandTheme.Foreground;
-            Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            KeyPreview = true;
-            KeyDown += delegate(object s, KeyEventArgs e)
-            {
-                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
-            };
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
-
-            int margin = 24;
-            int contentW = 456;
-            int fullW = contentW + (margin * 2);
-
-            GlassPanel topBar = new GlassPanel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(fullW, 56);
-            topBar.Paint += delegate(object s, PaintEventArgs e)
-            {
-                Graphics g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                using (SolidBrush hdr = new SolidBrush(BrandTheme.HeaderBg))
-                {
-                    g.FillRectangle(hdr, 0, 0, topBar.Width, topBar.Height);
-                }
-                float cy = topBar.Height / 2f;
-                BrandAssets.DrawSegundoAtoMark(g, margin + 11f, cy, 22f, 0f, BrandTheme.Accent);
-                using (Font f = BrandAssets.CreateDisplayFont(11f))
-                using (SolidBrush br = new SolidBrush(BrandTheme.Foreground))
-                {
-                    SizeF sz = g.MeasureString("NOVA VERSÃO DISPONÍVEL", f);
-                    g.DrawString("NOVA VERSÃO DISPONÍVEL", f, br, margin + 30f, cy - sz.Height / 2f + 1f);
-                }
-                using (Pen div = new Pen(BrandTheme.BorderSubtle, 1f))
-                {
-                    g.DrawLine(div, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
-                }
-            };
-            Controls.Add(topBar);
-
-            int y = 72;
-
-            Label lblIntro = new Label();
-            lblIntro.Text = "Há uma versão mais recente do " + AppInfo.Name + " disponível no GitHub oficial.";
-            lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            lblIntro.ForeColor = BrandTheme.Foreground;
-            lblIntro.BackColor = Color.Transparent;
-            lblIntro.Location = new Point(margin, y);
-            lblIntro.Size = new Size(contentW, 40);
-            Controls.Add(lblIntro);
-
-            y += 46;
-
-            GlassPanel card = new GlassPanel();
-            card.DrawGlassCard = true;
-            card.CornerRadius = 10f;
-            card.Location = new Point(margin, y);
-
-            Label lblVers = new Label();
-            lblVers.Text = string.Format("Versão instalada:  v{0}\nNova versão:         {1}", AppInfo.Version, info.TagName);
-            lblVers.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
-            lblVers.ForeColor = BrandTheme.Foreground;
-            lblVers.BackColor = Color.Transparent;
-            lblVers.Location = new Point(16, 14);
-            lblVers.Size = new Size(contentW - 32, 42);
-            card.Controls.Add(lblVers);
-
-            int cardH = 68;
-            if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
-            {
-                string notes = info.ReleaseNotes.Trim();
-                if (notes.Length > 220) notes = notes.Substring(0, 220) + "...";
-                Label lblNotes = new Label();
-                lblNotes.Text = notes;
-                lblNotes.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
-                lblNotes.ForeColor = BrandTheme.MutedForeground;
-                lblNotes.BackColor = Color.Transparent;
-                lblNotes.Location = new Point(16, 62);
-                lblNotes.Size = new Size(contentW - 32, 54);
-                card.Controls.Add(lblNotes);
-                cardH = 124;
-            }
-
-            card.Size = new Size(contentW, cardH);
-            Controls.Add(card);
-
-            y += cardH + 14;
-
-            LinkLabel lnkRepo = new LinkLabel();
-            lnkRepo.Text = "Ver no GitHub  →  github.com/" + AppInfo.RepoOwner + "/" + AppInfo.RepoName;
-            lnkRepo.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
-            lnkRepo.LinkColor = BrandTheme.Accent;
-            lnkRepo.ActiveLinkColor = BrandTheme.Foreground;
-            lnkRepo.VisitedLinkColor = BrandTheme.Accent;
-            lnkRepo.BackColor = Color.Transparent;
-            lnkRepo.AutoSize = true;
-            lnkRepo.Location = new Point(margin, y);
-            lnkRepo.LinkClicked += delegate
-            {
-                try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
-            };
-            Controls.Add(lnkRepo);
-
-            y += 32;
-
-            int gap = 10;
-            int laterW = 124;
-            int updateW = contentW - laterW - gap;
-
-            PillButton btnUpdate = new PillButton();
-            btnUpdate.Text = "ATUALIZAR AGORA";
-            btnUpdate.ButtonStyle = PillButtonStyle.Accent;
-            btnUpdate.UseDisplayFont = true;
-            btnUpdate.Location = new Point(margin, y);
-            btnUpdate.Size = new Size(updateW, 42);
-            btnUpdate.Click += delegate
-            {
-                UserChoseOpenGithubOnly = false;
-                DialogResult = DialogResult.OK;
-                Close();
-            };
-            Controls.Add(btnUpdate);
-
-            PillButton btnLater = new PillButton();
-            btnLater.Text = "Depois";
-            btnLater.ButtonStyle = PillButtonStyle.Secondary;
-            btnLater.Location = new Point(margin + updateW + gap, y);
-            btnLater.Size = new Size(laterW, 42);
-            btnLater.Click += delegate
-            {
-                DialogResult = DialogResult.Cancel;
-                Close();
-            };
-            Controls.Add(btnLater);
-
-            ClientSize = new Size(fullW, y + 42 + 22);
-            ResumeLayout(true);
-            PerformAutoScale();
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            try
-            {
-                int useDark = 1;
-                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
-                int captionColor = 0x000B0808;
-                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
-            }
-            catch { }
         }
     }
 }

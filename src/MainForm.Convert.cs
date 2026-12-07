@@ -1,0 +1,697 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace YtDlpSimple
+{
+    public partial class MainForm
+    {
+        // Convert tab controls (FFmpeg — streamlined: 2 dropdowns + tactile buttons)
+        private GlassPanel _panelConvert;
+        private CrispLabel _lblConvFilesError;
+        private StyledTextBox _txtConvFiles;
+        private IconButton _btnPickFiles;
+        private IconButton _btnClearFiles;
+        private StyledTextBox _txtConvFolder;
+        private IconButton _btnSameFolder;
+        private IconButton _btnBrowseConvFolder;
+        private bool _sameFolderAsInput = true;
+        private string _customConvFolder = "";
+        private CleanSelectBox _cmbConvFormat;
+        private CleanSelectBox _cmbConvRes;
+        private ChipButton _chipQualHigh;
+        private ChipButton _chipQualBalanced;
+        private ChipButton _chipQualCompact;
+        private ChipButton _chipQualCopy;
+        private string _convQualityKey = "balanced";
+        private IconButton _btnConvMute;
+        private IconButton _btnConvNormalize;
+        private ChipButton _btnConvRotate;
+        private int _convRotStep = 0; // 0=none, 1=cw90, 2=rot180, 3=ccw90
+        private ChipButton _btnConvFps;
+        private int _convFpsStep = 0; // 0=orig, 1=60, 2=30, 3=24
+        private StyledTextBox _txtConvTrimStart;
+        private StyledTextBox _txtConvTrimEnd;
+        private RangeTrimSlider _convTrimSlider;
+        private bool _syncingConvTrim = false;
+        private PillButton _btnConvert;
+        private IconButton _btnOpenConvFolder;
+
+
+        private void BuildConvertTab(int cardPad, int contentW, int gap, ToolTip tip)
+        {
+            _panelConvert = new GlassPanel();
+            _panelConvert.Location = new Point(cardPad, cardPad);
+            _panelConvert.Width = contentW;
+            _panelConvert.Visible = false;
+
+            int y = 0;
+            int iconBtnW = S(34);
+
+            // Input files
+            CrispLabel lblConvOrigin = CreateSectionLabel("ORIGEM · ARQUIVOS LOCAIS", 0, y, contentW);
+            lblConvOrigin.LeadingIcon = LabelIconKind.SourceOut;
+            lblConvOrigin.IconColor = BrandTheme.Accent;
+            _panelConvert.Controls.Add(lblConvOrigin);
+            y += S(20);
+
+            int filesW = contentW - (iconBtnW * 2) - (gap * 2);
+
+            _txtConvFiles = new StyledTextBox(false);
+            _txtConvFiles.Placeholder = "Arraste vídeos/áudios aqui ou clique no ícone ao lado...";
+            _txtConvFiles.Inner.ReadOnly = true;
+            _txtConvFiles.Location = new Point(0, y);
+            _txtConvFiles.Size = new Size(filesW, S(34));
+            _panelConvert.Controls.Add(_txtConvFiles);
+
+            _btnPickFiles = new IconButton(IconKind.FilePick, "Escolher mídia");
+            _btnPickFiles.Location = new Point(filesW + gap, y);
+            _btnPickFiles.Size = new Size(iconBtnW, S(34));
+            _btnPickFiles.Click += delegate { PickConvertFiles(); };
+            _panelConvert.Controls.Add(_btnPickFiles);
+            tip.SetToolTip(_btnPickFiles, "Escolher arquivo(s) de vídeo ou áudio");
+
+            _btnClearFiles = new IconButton(IconKind.Trash, "Limpar arquivos");
+            _btnClearFiles.Location = new Point(filesW + gap + iconBtnW + gap, y);
+            _btnClearFiles.Size = new Size(iconBtnW, S(34));
+            _btnClearFiles.Click += delegate
+            {
+                _convInputFiles.Clear();
+                _convTrimSlider.SetDuration(600.0, false);
+                _txtConvTrimStart.Text = "";
+                _txtConvTrimEnd.Text = "";
+                UpdateConvertFilesSummary();
+            };
+            _panelConvert.Controls.Add(_btnClearFiles);
+            tip.SetToolTip(_btnClearFiles, "Limpar lista de arquivos");
+
+            _lblConvFilesError = new CrispLabel();
+            _lblConvFilesError.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
+            _lblConvFilesError.ForeColor = BrandTheme.ErrorText;
+            _lblConvFilesError.Location = new Point(0, y + S(36));
+            _lblConvFilesError.Size = new Size(contentW, S(16));
+            _lblConvFilesError.Visible = false;
+            _panelConvert.Controls.Add(_lblConvFilesError);
+            y += S(50);
+
+            // Output folder (inline toggle icon for "same folder as original" — zero floating checkbox)
+            CrispLabel lblConvDest = CreateSectionLabel("DESTINO · PASTA NO PC", 0, y, contentW);
+            lblConvDest.LeadingIcon = LabelIconKind.DestIn;
+            lblConvDest.IconColor = BrandTheme.Foreground;
+            _panelConvert.Controls.Add(lblConvDest);
+            y += S(20);
+
+            int folderW = contentW - (iconBtnW * 2) - (gap * 2);
+            _txtConvFolder = new StyledTextBox(false);
+            _txtConvFolder.Location = new Point(0, y);
+            _txtConvFolder.Size = new Size(folderW, S(34));
+            _panelConvert.Controls.Add(_txtConvFolder);
+
+            _btnSameFolder = new IconButton(IconKind.SameFolder, "Usar mesma pasta do arquivo original");
+            _btnSameFolder.IsActive = true;
+            _btnSameFolder.Location = new Point(_txtConvFolder.Right + gap, y);
+            _btnSameFolder.Size = new Size(iconBtnW, S(34));
+            _btnSameFolder.Click += delegate
+            {
+                _sameFolderAsInput = !_sameFolderAsInput;
+                UpdateConvFolderState();
+            };
+            _panelConvert.Controls.Add(_btnSameFolder);
+            tip.SetToolTip(_btnSameFolder, "Salvar na mesma pasta do arquivo original (ativo)");
+
+            _btnBrowseConvFolder = new IconButton(IconKind.FolderPick, "Escolher pasta de saída");
+            _btnBrowseConvFolder.Location = new Point(_btnSameFolder.Right + gap, y);
+            _btnBrowseConvFolder.Size = new Size(iconBtnW, S(34));
+            _btnBrowseConvFolder.Click += delegate
+            {
+                string initial = !string.IsNullOrEmpty(_customConvFolder) ? _customConvFolder : _txtFolder.Text.Trim();
+                string chosen = NativeFolderDialog.SelectFolder(Handle, initial);
+                if (!string.IsNullOrEmpty(chosen))
+                {
+                    _customConvFolder = chosen;
+                    _sameFolderAsInput = false;
+                    UpdateConvFolderState();
+                    SaveConfig();
+                }
+            };
+            _panelConvert.Controls.Add(_btnBrowseConvFolder);
+            tip.SetToolTip(_btnBrowseConvFolder, "Escolher pasta de saída personalizada");
+            y += S(46);
+
+            // Row 1: ONLY 2 essential dropdowns (Output Format + Resolution)
+            int colGap = S(12);
+            int fmtW = S(328);
+            int resW = contentW - fmtW - colGap;
+
+            _panelConvert.Controls.Add(CreateSectionLabel("FORMATO DE SAÍDA", 0, y, fmtW));
+            _panelConvert.Controls.Add(CreateSectionLabel("RESOLUÇÃO", fmtW + colGap, y, resW));
+            y += S(20);
+
+            _cmbConvFormat = new CleanSelectBox();
+            _cmbConvFormat.Location = new Point(0, y);
+            _cmbConvFormat.Size = new Size(fmtW, S(34));
+            _cmbConvFormat.SelectedIndexChanged += delegate { UpdateConvertControlStates(); };
+            _panelConvert.Controls.Add(_cmbConvFormat);
+
+            _cmbConvRes = new CleanSelectBox();
+            _cmbConvRes.Location = new Point(fmtW + colGap, y);
+            _cmbConvRes.Size = new Size(resW, S(34));
+            _panelConvert.Controls.Add(_cmbConvRes);
+            y += S(46);
+
+            // Row 2: Tactile 1-click controls — Quality chips (left) + Audio/Rotate/FPS buttons (right)
+            _panelConvert.Controls.Add(CreateSectionLabel("QUALIDADE", 0, y, S(240)));
+            _panelConvert.Controls.Add(CreateSectionLabel("ÁUDIO · ROTAÇÃO · FPS", S(334), y, S(246)));
+            y += S(20);
+
+            int chipGap = S(6);
+            int qx = 0;
+            _chipQualHigh = CreateQualityChip("Alta", "high", qx, y, S(54), tip, "Qualidade alta (CRF 18)"); qx += S(54) + chipGap;
+            _chipQualBalanced = CreateQualityChip("Padrão", "balanced", qx, y, S(64), tip, "Qualidade equilibrada (CRF 23)"); qx += S(64) + chipGap;
+            _chipQualCompact = CreateQualityChip("Leve", "compact", qx, y, S(54), tip, "Compacta / WhatsApp (CRF 28)"); qx += S(54) + chipGap;
+            _chipQualCopy = CreateQualityChip("Copy", "copy", qx, y, S(56), tip, "Copiar stream sem recodificar (instantâneo)");
+            _chipQualBalanced.IsActive = true;
+
+            // Right quick toggles: Mute | Normalize | Rotate cycle | FPS cycle
+            int rx = S(334);
+            _btnConvMute = new IconButton(IconKind.MuteAudio, "Mutar áudio do vídeo");
+            _btnConvMute.Location = new Point(rx, y);
+            _btnConvMute.Size = new Size(S(32), S(32));
+            _btnConvMute.Click += delegate
+            {
+                _btnConvMute.IsActive = !_btnConvMute.IsActive;
+                if (_btnConvMute.IsActive) _btnConvNormalize.IsActive = false;
+            };
+            _panelConvert.Controls.Add(_btnConvMute);
+            tip.SetToolTip(_btnConvMute, "Mutar vídeo (remover áudio) — desligado mantém áudio original");
+            rx += S(32) + chipGap;
+
+            _btnConvNormalize = new IconButton(IconKind.NormalizeAudio, "Normalizar volume (loudnorm)");
+            _btnConvNormalize.Location = new Point(rx, y);
+            _btnConvNormalize.Size = new Size(S(32), S(32));
+            _btnConvNormalize.Click += delegate
+            {
+                _btnConvNormalize.IsActive = !_btnConvNormalize.IsActive;
+                if (_btnConvNormalize.IsActive) _btnConvMute.IsActive = false;
+            };
+            _panelConvert.Controls.Add(_btnConvNormalize);
+            tip.SetToolTip(_btnConvNormalize, "Normalizar volume (loudnorm) — desligado mantém volume original");
+            rx += S(32) + chipGap;
+
+            _btnConvRotate = new ChipButton("↻ 0°");
+            _btnConvRotate.Location = new Point(rx, y);
+            _btnConvRotate.Size = new Size(S(68), S(32));
+            _btnConvRotate.Click += delegate
+            {
+                _convRotStep = (_convRotStep + 1) % 4;
+                string[] labels = new string[] { "↻ 0°", "↻ 90°", "↻ 180°", "↺ 90°" };
+                _btnConvRotate.Text = labels[_convRotStep];
+                _btnConvRotate.IsActive = (_convRotStep != 0);
+            };
+            _panelConvert.Controls.Add(_btnConvRotate);
+            tip.SetToolTip(_btnConvRotate, "Clique para alternar rotação: 0° → 90° → 180° → 270°");
+            rx += S(68) + chipGap;
+
+            _btnConvFps = new ChipButton("FPS");
+            _btnConvFps.Location = new Point(rx, y);
+            _btnConvFps.Size = new Size(contentW - rx, S(32));
+            _btnConvFps.Click += delegate
+            {
+                _convFpsStep = (_convFpsStep + 1) % 4;
+                string[] labels = new string[] { "FPS", "60 fps", "30 fps", "24 fps" };
+                _btnConvFps.Text = labels[_convFpsStep];
+                _btnConvFps.IsActive = (_convFpsStep != 0);
+            };
+            _panelConvert.Controls.Add(_btnConvFps);
+            tip.SetToolTip(_btnConvFps, "Clique para alterar FPS: Original → 60 → 30 → 24 fps");
+            y += S(46);
+
+            // Row 3: Compact Trim header (label + inline Start/End boxes) + Visual RangeTrimSlider
+            int miniTrimW = S(78);
+            _panelConvert.Controls.Add(CreateSectionLabel("CORTAR TRECHO", 0, y + S(6), S(160)));
+
+            _txtConvTrimEnd = new StyledTextBox(false);
+            _txtConvTrimEnd.Placeholder = "Fim";
+            _txtConvTrimEnd.Size = new Size(miniTrimW, S(28));
+            _txtConvTrimEnd.Location = new Point(contentW - miniTrimW, y);
+            _txtConvTrimEnd.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
+            _panelConvert.Controls.Add(_txtConvTrimEnd);
+
+            _txtConvTrimStart = new StyledTextBox(false);
+            _txtConvTrimStart.Placeholder = "Início";
+            _txtConvTrimStart.Size = new Size(miniTrimW, S(28));
+            _txtConvTrimStart.Location = new Point(_txtConvTrimEnd.Left - miniTrimW - S(8), y);
+            _txtConvTrimStart.Inner.TextChanged += delegate { SyncConvTrimSliderFromText(); };
+            _panelConvert.Controls.Add(_txtConvTrimStart);
+            y += S(34);
+
+            _convTrimSlider = new RangeTrimSlider();
+            _convTrimSlider.Location = new Point(0, y);
+            _convTrimSlider.Size = new Size(contentW, S(36));
+            _convTrimSlider.RangeChanged += delegate
+            {
+                if (_syncingConvTrim) return;
+                _syncingConvTrim = true;
+                if (_convTrimSlider.IsFullRange)
+                {
+                    _txtConvTrimStart.Text = "";
+                    _txtConvTrimEnd.Text = "";
+                }
+                else
+                {
+                    _txtConvTrimStart.Text = RangeTrimSlider.FormatTimecode(_convTrimSlider.StartSeconds);
+                    _txtConvTrimEnd.Text = RangeTrimSlider.FormatTimecode(_convTrimSlider.EndSeconds);
+                }
+                _syncingConvTrim = false;
+            };
+            _panelConvert.Controls.Add(_convTrimSlider);
+            y += S(44);
+
+            // Action buttons (primary CTA + compact open-folder icon)
+            int btnOpenW = S(42);
+            _btnConvert = new PillButton();
+            _btnConvert.Text = "CONVERTER ARQUIVO";
+            _btnConvert.ButtonStyle = PillButtonStyle.Accent;
+            _btnConvert.UseDisplayFont = true;
+            _btnConvert.Location = new Point(0, y);
+            _btnConvert.Size = new Size(contentW - btnOpenW - gap, S(42));
+            _btnConvert.Click += delegate
+            {
+                if (_isRunningAction) CancelActiveProcess();
+                else StartConvert();
+            };
+            _panelConvert.Controls.Add(_btnConvert);
+
+            _btnOpenConvFolder = new IconButton(IconKind.FolderOpen, "Abrir pasta de saída");
+            _btnOpenConvFolder.Location = new Point(_btnConvert.Right + gap, y);
+            _btnOpenConvFolder.Size = new Size(btnOpenW, S(42));
+            _btnOpenConvFolder.Click += delegate
+            {
+                string dir = _sameFolderAsInput
+                    ? (_convInputFiles.Count > 0 ? Path.GetDirectoryName(_convInputFiles[0]) : _txtFolder.Text.Trim())
+                    : _txtConvFolder.Text.Trim();
+                OpenExplorerDir(dir);
+            };
+            _panelConvert.Controls.Add(_btnOpenConvFolder);
+            tip.SetToolTip(_btnOpenConvFolder, "Abrir pasta de saída no Explorer");
+
+            _panelConvert.Height = y + S(44);
+            _mainCard.Controls.Add(_panelConvert);
+        }
+
+        private ChipButton CreateQualityChip(string label, string key, int x, int y, int width, ToolTip tip, string tooltipText)
+        {
+            ChipButton chip = new ChipButton(label);
+            chip.Location = new Point(x, y);
+            chip.Size = new Size(width, S(32));
+            chip.Click += delegate { SelectConvertQuality(key); };
+            _panelConvert.Controls.Add(chip);
+            tip.SetToolTip(chip, tooltipText);
+            return chip;
+        }
+
+        private void SelectConvertQuality(string key)
+        {
+            _convQualityKey = key;
+            _chipQualHigh.IsActive = (key == "high");
+            _chipQualBalanced.IsActive = (key == "balanced");
+            _chipQualCompact.IsActive = (key == "compact");
+            _chipQualCopy.IsActive = (key == "copy");
+        }
+
+        private void UpdateConvFolderState()
+        {
+            _btnSameFolder.IsActive = _sameFolderAsInput;
+            if (_tip != null)
+            {
+                _tip.SetToolTip(_btnSameFolder, _sameFolderAsInput
+                    ? "Salvar na mesma pasta do arquivo original (ativo — clique para usar pasta personalizada)"
+                    : "Salvar na mesma pasta do arquivo original (desativado — clique para ativar)");
+            }
+            if (_sameFolderAsInput)
+            {
+                _txtConvFolder.Text = "Mesma pasta do arquivo original";
+                _txtConvFolder.Inner.ReadOnly = true;
+                _txtConvFolder.Inner.ForeColor = BrandTheme.MutedForeground;
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(_customConvFolder)) _customConvFolder = _txtFolder.Text.Trim();
+                _txtConvFolder.Text = _customConvFolder;
+                _txtConvFolder.Inner.ReadOnly = false;
+                _txtConvFolder.Inner.ForeColor = BrandTheme.Foreground;
+            }
+        }
+
+        private void UpdateConvertControlStates()
+        {
+            if (_isBusy || _cmbConvFormat == null) return;
+            ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
+            bool isAudio = (fmt != null && fmt.IsAudioOnly);
+            bool isGif = (fmt != null && fmt.IsGif);
+            bool isCopy = (fmt != null && fmt.IsCopy);
+
+            bool videoControls = !isAudio;
+            bool qualityControls = !isAudio && !isGif && !isCopy;
+
+            _cmbConvRes.Enabled = videoControls;
+            _btnConvRotate.Enabled = videoControls;
+            _btnConvFps.Enabled = videoControls;
+            _chipQualHigh.Enabled = qualityControls;
+            _chipQualBalanced.Enabled = qualityControls;
+            _chipQualCompact.Enabled = qualityControls;
+            _chipQualCopy.Enabled = qualityControls;
+            _btnConvMute.Enabled = videoControls && !isGif;
+            _btnConvNormalize.Enabled = !isGif;
+        }
+
+        private void SyncConvTrimSliderFromText()
+        {
+            if (_syncingConvTrim || _convTrimSlider == null) return;
+            _syncingConvTrim = true;
+            double s = ToolManager.ParseTimecodeSeconds(_txtConvTrimStart.Text);
+            double e = ToolManager.ParseTimecodeSeconds(_txtConvTrimEnd.Text);
+            _convTrimSlider.SetRangeFromSeconds(s < 0 ? 0 : s, e <= 0 ? _convTrimSlider.DurationSeconds : e);
+            _syncingConvTrim = false;
+        }
+
+        private void ProbeFirstConvertFileDuration()
+        {
+            if (_convInputFiles.Count == 0) return;
+            string firstFile = _convInputFiles[0];
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                double dur = ToolManager.ProbeDurationSeconds(firstFile);
+                if (dur > 0)
+                {
+                    RunOnUi(delegate
+                    {
+                        if (_convInputFiles.Count > 0 && _convInputFiles[0] == firstFile)
+                        {
+                            _syncingConvTrim = true;
+                            _convTrimSlider.SetDuration(dur, true);
+                            _txtConvTrimStart.Text = "";
+                            _txtConvTrimEnd.Text = "";
+                            _syncingConvTrim = false;
+                        }
+                    });
+                }
+            });
+        }
+
+        private void PopulateConvertPresets()
+        {
+            _cmbConvFormat.Items.Clear();
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_cv", "── VÍDEO ──", "", false, false, false, false, true));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_h264", "MP4 · H.264 / AAC (universal)", "mp4", false, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_hevc", "MP4 · H.265 / HEVC (compacto)", "mp4", false, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_copy", "MP4 · Remux rápido (sem recodificar)", "mp4", false, true, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mov_prores", "MOV · ProRes 422 (edição Resolve/Premiere)", "mov", false, false, false, true, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mkv", "MKV · H.264 / AAC", "mkv", false, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_webm", "WEBM · VP9 / Opus (web)", "webm", false, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_avi", "AVI · MPEG-4", "avi", false, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_gif", "GIF animado (paleta otimizada)", "gif", false, false, true, false, false));
+
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ca", "── ÁUDIO (EXTRAIR / CONVERTER) ──", "", true, false, false, false, true));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_mp3", "MP3 · 320 kbps", "mp3", true, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_wav", "WAV · PCM 16-bit (edição)", "wav", true, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_flac", "FLAC · Lossless", "flac", true, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_m4a", "M4A · AAC 256 kbps", "m4a", true, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_opus", "OPUS · 192 kbps", "opus", true, false, false, false, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_ogg", "OGG · Vorbis", "ogg", true, false, false, false, false));
+            _cmbConvFormat.SelectedIndex = 1;
+
+            _cmbConvRes.Items.Add(new OptionItem("orig", "Original (manter)", "", false));
+            _cmbConvRes.Items.Add(new OptionItem("2160", "4K (2160p)", "", false));
+            _cmbConvRes.Items.Add(new OptionItem("1080", "1080p (Full HD)", "", false));
+            _cmbConvRes.Items.Add(new OptionItem("720", "720p (HD)", "", false));
+            _cmbConvRes.Items.Add(new OptionItem("480", "480p", "", false));
+            _cmbConvRes.Items.Add(new OptionItem("vertical", "Vertical 1080x1920 (Reels/Shorts)", "", false));
+            _cmbConvRes.SelectedIndex = 0;
+            UpdateConvertControlStates();
+        }
+
+        private void OnFormDragEnter(object sender, DragEventArgs e)
+        {
+            if (!_isBusy && e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effect = DragDropEffects.Copy;
+            }
+        }
+
+        private void OnFormDragDrop(object sender, DragEventArgs e)
+        {
+            if (_isBusy || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string[] dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (dropped == null || dropped.Length == 0) return;
+
+            // Dropping a local folder sends it straight to the Drive tab (PC -> Drive upload)
+            if (dropped.Length == 1 && Directory.Exists(dropped[0]))
+            {
+                SwitchTab(ActiveTab.Drive);
+                _txtDriveUrl.Text = dropped[0];
+                SetStatus("Pasta local carregada na Origem. Cole o link de destino do Drive para enviar.", false);
+                return;
+            }
+
+            int added = 0;
+            foreach (string path in dropped)
+            {
+                if (File.Exists(path) && !_convInputFiles.Contains(path))
+                {
+                    _convInputFiles.Add(path);
+                    added++;
+                }
+            }
+            if (added > 0)
+            {
+                SwitchTab(ActiveTab.Convert);
+                UpdateConvertFilesSummary();
+                SetStatus(added == 1 ? "Arquivo carregado para conversão." : (added + " arquivos carregados para conversão."), false);
+            }
+        }
+
+        private void PickConvertFiles()
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Escolher arquivo(s) para converter";
+                ofd.Multiselect = true;
+                ofd.Filter = "Vídeos e Áudios|*.mp4;*.mkv;*.mov;*.webm;*.avi;*.flv;*.m4v;*.ts;*.wmv;*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.gif|Todos os arquivos|*.*";
+                if (ofd.ShowDialog(this) == DialogResult.OK)
+                {
+                    foreach (string f in ofd.FileNames)
+                    {
+                        if (!_convInputFiles.Contains(f)) _convInputFiles.Add(f);
+                    }
+                    UpdateConvertFilesSummary();
+                }
+            }
+        }
+
+        private void UpdateConvertFilesSummary()
+        {
+            _txtConvFiles.HasError = false;
+            _lblConvFilesError.Visible = false;
+            if (_convInputFiles.Count == 0)
+            {
+                _txtConvFiles.Text = "";
+                _btnConvert.Text = "CONVERTER ARQUIVO";
+            }
+            else if (_convInputFiles.Count == 1)
+            {
+                _txtConvFiles.Text = _convInputFiles[0];
+                _btnConvert.Text = "CONVERTER ARQUIVO";
+                ProbeFirstConvertFileDuration();
+            }
+            else
+            {
+                _txtConvFiles.Text = string.Format("{0} arquivos na fila ({1}, ...)", _convInputFiles.Count, Path.GetFileName(_convInputFiles[0]));
+                _btnConvert.Text = string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count);
+                ProbeFirstConvertFileDuration();
+            }
+        }
+
+        private void StartConvert()
+        {
+            if (_isBusy) return;
+            if (_convInputFiles.Count == 0)
+            {
+                _txtConvFiles.HasError = true;
+                _lblConvFilesError.Text = "Escolha ou arraste pelo menos um arquivo de vídeo ou áudio.";
+                _lblConvFilesError.Visible = true;
+                return;
+            }
+
+            bool sameFolder = _sameFolderAsInput;
+            string customOutDir = sameFolder ? "" : _txtConvFolder.Text.Trim();
+            if (!sameFolder)
+            {
+                if (string.IsNullOrEmpty(customOutDir)) { SetStatus("Escolha uma pasta de saída.", true); return; }
+                try { if (!Directory.Exists(customOutDir)) Directory.CreateDirectory(customOutDir); }
+                catch (Exception ex) { SetStatus("Pasta inválida: " + ex.Message, true); return; }
+            }
+
+            if (!EnsureToolsReadyOrPrompt(false, true, delegate { StartConvert(); })) return;
+
+            SaveConfig();
+
+            List<string> filesSnapshot = new List<string>(_convInputFiles);
+            ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
+            if (fmt == null || fmt.IsSeparator) return;
+
+            string qualKey = _convQualityKey;
+            string resKey = GetSelectedOptionKey(_cmbConvRes);
+            string[] fpsKeys = new string[] { "orig", "60", "30", "24" };
+            string fpsKey = fpsKeys[_convFpsStep];
+            string[] rotKeys = new string[] { "none", "cw90", "rot180", "ccw90" };
+            string rotKey = rotKeys[_convRotStep];
+            string trimStart = _txtConvTrimStart.Text.Trim();
+            string trimEnd = _txtConvTrimEnd.Text.Trim();
+            string audioKey = _btnConvMute.IsActive ? "mute" : (_btnConvNormalize.IsActive ? "loudnorm" : "keep");
+
+            BeginBusyState("CONVERTENDO", true, true);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int succeeded = 0;
+                int failed = 0;
+                string lastError = "";
+                string ffmpegExe = ToolManager.GetFfmpegPath();
+
+                for (int i = 0; i < filesSnapshot.Count && !_cancelRequested; i++)
+                {
+                    string inFile = filesSnapshot[i];
+                    string outDir = sameFolder ? Path.GetDirectoryName(inFile) : customOutDir;
+                    string outFile = ToolManager.BuildUniqueOutputPath(inFile, outDir, fmt.Extension);
+                    string prefix = filesSnapshot.Count > 1 ? string.Format("[{0}/{1}] ", i + 1, filesSnapshot.Count) : "";
+
+                    double totalDur = ToolManager.ProbeDurationSeconds(inFile);
+                    double sSec = ToolManager.ParseTimecodeSeconds(trimStart);
+                    double eSec = ToolManager.ParseTimecodeSeconds(trimEnd);
+                    if (sSec >= 0 && eSec > sSec) totalDur = eSec - sSec;
+                    else if (sSec > 0 && totalDur > sSec) totalDur -= sSec;
+                    else if (eSec > 0 && (totalDur <= 0 || eSec < totalDur)) totalDur = eSec;
+
+                    FfmpegJobOptions job = new FfmpegJobOptions();
+                    job.InputFile = inFile;
+                    job.OutputFile = outFile;
+                    job.Format = fmt;
+                    job.QualityKey = qualKey;
+                    job.ResolutionKey = resKey;
+                    job.FpsKey = fpsKey;
+                    job.RotationKey = rotKey;
+                    job.TrimStart = trimStart;
+                    job.TrimEnd = trimEnd;
+                    job.AudioModeKey = audioKey;
+
+                    string args = ToolManager.BuildFfmpegArguments(job);
+                    RunOnUi(delegate
+                    {
+                        AppendLog("> ffmpeg " + args);
+                        _progressBar.Value = 0;
+                        _progressBar.Indeterminate = (totalDur <= 0);
+                        SetStatus(prefix + "Convertendo: " + Path.GetFileName(inFile), false);
+                    });
+
+                    int exitCode = -1;
+                    string speedStr = "";
+                    try
+                    {
+                        exitCode = RunToolProcess(ffmpegExe, args,
+                            delegate(string line)
+                            {
+                                if (line.StartsWith("speed="))
+                                {
+                                    speedStr = line.Substring(6).Trim();
+                                }
+                                else if (line.StartsWith("out_time_us=") && totalDur > 0)
+                                {
+                                    long us;
+                                    if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
+                                    {
+                                        double pct = Math.Min(99.5, (us / 1000000.0) / totalDur * 100.0);
+                                        string spd = string.IsNullOrEmpty(speedStr) || speedStr == "N/A" ? "" : (" · " + speedStr);
+                                        RunOnUi(delegate
+                                        {
+                                            _progressBar.Indeterminate = false;
+                                            _progressBar.Value = pct;
+                                            SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Convertendo {1:0.0}%{2} — {3}",
+                                                prefix, pct, spd, Path.GetFileName(inFile)), false);
+                                        });
+                                    }
+                                }
+                            },
+                            delegate(string line)
+                            {
+                                if (!string.IsNullOrWhiteSpace(line)) lastError = line.Trim();
+                                RunOnUi(delegate { AppendLog(line); });
+                            });
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex.Message;
+                        RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                    }
+
+                    if (exitCode == 0 && !_cancelRequested)
+                    {
+                        succeeded++;
+                        RunOnUi(delegate { AppendLog("Salvo: " + outFile); });
+                    }
+                    else if (_cancelRequested)
+                    {
+                        try
+                        {
+                            if (!string.Equals(Path.GetFullPath(outFile), Path.GetFullPath(inFile), StringComparison.OrdinalIgnoreCase) && File.Exists(outFile))
+                            {
+                                File.Delete(outFile);
+                            }
+                        }
+                        catch { }
+                    }
+                    else
+                    {
+                        failed++;
+                    }
+                }
+
+                RunOnUi(delegate
+                {
+                    EndBusyState();
+
+                    if (_cancelRequested)
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
+                        SetStatus("Conversão cancelada.", false);
+                    }
+                    else if (failed == 0)
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _progressBar.Value = 100;
+                        _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
+                        SetStatus(filesSnapshot.Count > 1
+                            ? string.Format("Conversão concluída ({0} arquivos)!", succeeded)
+                            : "Conversão concluída!", false);
+                    }
+                    else
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus(string.IsNullOrEmpty(lastError) ? "Erro na conversão. Clique em >_ para ver o log." : lastError, true);
+                    }
+                });
+            });
+        }
+
+    }
+}

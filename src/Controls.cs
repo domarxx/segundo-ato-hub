@@ -166,16 +166,27 @@ namespace YtDlpSimple
         }
     }
 
+    enum LabelIconKind
+    {
+        None,
+        SourceOut,
+        DestIn
+    }
+
     // Crisp native GDI label composited over the CRM backdrop/glass card (zero ClearType RGB fringing)
     class CrispLabel : Control
     {
         public bool WordWrap { get; set; }
+        public bool AlignRight { get; set; }
+        public LabelIconKind LeadingIcon { get; set; }
+        public Color IconColor { get; set; }
 
         public CrispLabel()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = BrandTheme.Background;
             ForeColor = BrandTheme.MutedForeground;
+            IconColor = BrandTheme.Accent;
             Font = BrandAssets.CreateBodyFont(8.5f, FontStyle.Regular);
             TabStop = false;
         }
@@ -188,12 +199,66 @@ namespace YtDlpSimple
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            CrmBackdropRenderer.PaintBackdropBehind(this, e.Graphics);
-            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            Graphics g = e.Graphics;
+            CrmBackdropRenderer.PaintBackdropBehind(this, g);
+
+            int textX = 0;
+            if (LeadingIcon != LabelIconKind.None && !AlignRight)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float cy = Height / 2f;
+                float ix = 1f;
+                Color ic = IconColor.A > 0 ? IconColor : ForeColor;
+                using (Pen p = new Pen(ic, 1.45f))
+                {
+                    p.StartCap = LineCap.Round;
+                    p.EndCap = LineCap.Round;
+                    p.LineJoin = LineJoin.Round;
+                    if (LeadingIcon == LabelIconKind.SourceOut)
+                    {
+                        // Outgoing arrow (origin / from)
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(ix + 1f, cy + 3.5f),
+                            new PointF(ix + 1f, cy - 3.5f),
+                            new PointF(ix + 5.5f, cy - 3.5f)
+                        });
+                        g.DrawLine(p, ix + 3.5f, cy + 2.5f, ix + 9.5f, cy - 3.5f);
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(ix + 6.5f, cy - 3.5f),
+                            new PointF(ix + 9.5f, cy - 3.5f),
+                            new PointF(ix + 9.5f, cy - 0.5f)
+                        });
+                    }
+                    else if (LeadingIcon == LabelIconKind.DestIn)
+                    {
+                        // Incoming arrow into tray (destination / to)
+                        float cx = ix + 5.2f;
+                        g.DrawLine(p, cx, cy - 4.2f, cx, cy + 1.5f);
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(cx - 2.6f, cy - 0.8f),
+                            new PointF(cx, cy + 1.8f),
+                            new PointF(cx + 2.6f, cy - 0.8f)
+                        });
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(ix + 1.2f, cy + 1.6f),
+                            new PointF(ix + 1.2f, cy + 4.0f),
+                            new PointF(ix + 9.2f, cy + 4.0f),
+                            new PointF(ix + 9.2f, cy + 1.6f)
+                        });
+                    }
+                }
+                textX = 16;
+            }
+
+            TextFormatFlags flags = (AlignRight ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             if (WordWrap) flags |= TextFormatFlags.WordBreak | TextFormatFlags.Top;
             else flags |= TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
 
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, 0, Width, Height), ForeColor, flags);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(textX, 0, Math.Max(10, Width - textX), Height), ForeColor, flags);
         }
     }
 
@@ -281,11 +346,13 @@ namespace YtDlpSimple
 
         public void SetBadge(string text, Color dotColor)
         {
+            string up = (text ?? "").Trim().ToUpperInvariant();
             BadgeKind inferred = BadgeKind.Idle;
-            if (dotColor == BrandTheme.Success) inferred = BadgeKind.Success;
-            else if (dotColor == BrandTheme.Accent && _fastSpin) inferred = BadgeKind.Working;
-            else if (dotColor == BrandTheme.Accent) inferred = BadgeKind.Error;
-            SetBadge(text, dotColor, inferred);
+            if (_fastSpin) inferred = BadgeKind.Working;
+            else if (up == "CONCLUÍDO" || up == "CONECTADO" || (up == "PRONTO" && dotColor == BrandTheme.Success)) inferred = BadgeKind.Success;
+            else if (up == "ERRO" || up == "AVISO" || up == "PENDENTE" || up == "PORTA" || up == "ESPAÇO") inferred = BadgeKind.Error;
+            Color finalColor = (inferred == BadgeKind.Error) ? BrandTheme.ErrorText : dotColor;
+            SetBadge(text, finalColor, inferred);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -385,9 +452,9 @@ namespace YtDlpSimple
                 g.DrawLine(sepPen, sepX, centerY - 8f * scale, sepX, centerY + 8f * scale);
             }
 
-            // "YTDLP SIMPLE · v2.5.0" on the same line
+            // "HUB · v3.0.0" on the same line
             int textX = (int)Math.Round(sepX + 11f * scale);
-            string appLabel = "YTDLP SIMPLE";
+            string appLabel = "HUB";
             Size appSz = TextRenderer.MeasureText(g, appLabel, _subFont, new Size(200, 30), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, appLabel, _subFont,
                 new Rectangle(textX, 0, appSz.Width + 4, Height),
@@ -1544,7 +1611,7 @@ namespace YtDlpSimple
         SameFolder,
         MuteAudio,
         NormalizeAudio,
-        Estimate
+        VerifyCheck
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1827,10 +1894,24 @@ namespace YtDlpSimple
                         g.DrawLine(p, cx + 5.5f, cy - 2.2f, cx + 5.5f, cy + 2.2f);
                         break;
 
-                    case IconKind.Estimate:
-                        // Magnifier / size inspection icon
-                        g.DrawEllipse(p, cx - 5.5f, cy - 5.5f, 8.6f, 8.6f);
-                        g.DrawLine(p, cx + 1.8f, cy + 1.8f, cx + 5.8f, cy + 5.8f);
+                    case IconKind.VerifyCheck:
+                        // Shield with checkmark (integrity verification)
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(cx, cy - 6.8f),
+                            new PointF(cx + 5.6f, cy - 4.4f),
+                            new PointF(cx + 5.2f, cy + 1.2f),
+                            new PointF(cx, cy + 6.6f),
+                            new PointF(cx - 5.2f, cy + 1.2f),
+                            new PointF(cx - 5.6f, cy - 4.4f),
+                            new PointF(cx, cy - 6.8f)
+                        });
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(cx - 2.5f, cy + 0.2f),
+                            new PointF(cx - 0.5f, cy + 2.2f),
+                            new PointF(cx + 2.8f, cy - 1.6f)
+                        });
                         break;
                 }
             }

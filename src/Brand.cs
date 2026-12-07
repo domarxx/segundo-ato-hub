@@ -30,7 +30,7 @@ namespace YtDlpSimple
         public static readonly Color Accent = Color.FromArgb(225, 29, 59);                 // #E11D3B
         public static readonly Color AccentHover = Color.FromArgb(200, 22, 50);
         public static readonly Color AccentPressed = Color.FromArgb(172, 18, 42);
-        public static readonly Color Success = Color.FromArgb(34, 197, 94);
+        public static readonly Color Success = Color.FromArgb(225, 29, 59);                // #E11D3B Segundo Ato
         public static readonly Color ErrorText = Color.FromArgb(255, 92, 114);
         public static readonly Color LogBg = Color.FromArgb(10, 10, 14);
         public static readonly Color GlassCardTop = Color.FromArgb(158, 20, 20, 26);

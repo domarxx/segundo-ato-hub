@@ -1,0 +1,953 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace YtDlpSimple
+{
+    public partial class MainForm
+    {
+        // Download tab controls
+        private GlassPanel _panelDownload;
+        private CrispLabel _lblUrl;
+        private CrispLabel _lblUrlError;
+        private StyledTextBox _txtUrl;
+        private StyledTextBox _txtBatchUrls;
+        private IconButton _btnPaste;
+        private IconButton _btnFetchFormats;
+        private IconButton _btnToggleBatch;
+        private CrispLabel _lblFolder;
+        private StyledTextBox _txtFolder;
+        private IconButton _btnBrowse;
+        private CrispLabel _lblFormat;
+        private CrispLabel _lblQuality;
+        private CleanSelectBox _cmbFormat;
+        private CleanSelectBox _cmbQuality;
+        private CleanCheckBox _chkPlaylist;
+        private CrispLabel _lblAdvancedHint;
+        private IconButton _btnToggleAdvanced;
+
+        // Advanced yt-dlp panel (collapsible — tactile chips matching Converter tab)
+        private GlassPanel _panelAdvanced;
+        private RangeTrimSlider _dlTrimSlider;
+        private bool _syncingDlTrim = false;
+        private StyledTextBox _txtDlTrimStart;
+        private StyledTextBox _txtDlTrimEnd;
+        private ChipButton _chipSubEmbed;
+        private ChipButton _chipSubSrt;
+        private ChipButton _chipSubAuto;
+        private ChipButton _chipSbSponsor;
+        private ChipButton _chipSbAll;
+        private ChipButton _chipEmbedMeta;
+        private ChipButton _chipSplitChapters;
+        private CleanSelectBox _cmbCookies;
+        private StyledTextBox _txtRateLimit;
+        private StyledTextBox _txtProxy;
+        private StyledTextBox _txtOutputTemplate;
+
+        private PillButton _btnDownload;
+        private IconButton _btnOpenFolder;
+
+
+        private void BuildDownloadTab(int cardPad, int contentW, int gap, ToolTip tip)
+        {
+            _panelDownload = new GlassPanel();
+            _panelDownload.Location = new Point(cardPad, cardPad);
+            _panelDownload.Width = contentW;
+
+            _lblUrl = CreateSectionLabel("ORIGEM · LINK DO VÍDEO OU ÁUDIO", 0, 0, contentW);
+            _lblUrl.LeadingIcon = LabelIconKind.SourceOut;
+            _lblUrl.IconColor = BrandTheme.Accent;
+            _panelDownload.Controls.Add(_lblUrl);
+
+            int iconBtnW = S(34);
+            int urlW = contentW - (iconBtnW * 3) - (gap * 3);
+
+            _txtUrl = new StyledTextBox(false);
+            _txtUrl.Placeholder = "Cole o link do YouTube, Instagram, X, Vimeo...";
+            _txtUrl.Size = new Size(urlW, S(34));
+            _txtUrl.Inner.TextChanged += delegate
+            {
+                ClearUrlError();
+                if (!string.IsNullOrEmpty(_loadedStreamsUrl) && _txtUrl.Text.Trim() != _loadedStreamsUrl)
+                {
+                    _loadedStreamsUrl = "";
+                    ResetQualityPresets();
+                    _dlTrimSlider.SetDuration(600.0, false);
+                }
+            };
+            _txtUrl.Inner.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    if (!_isBusy) StartDownload();
+                }
+            };
+            _panelDownload.Controls.Add(_txtUrl);
+
+            _txtBatchUrls = new StyledTextBox(true);
+            _txtBatchUrls.Size = new Size(contentW, S(76));
+            _txtBatchUrls.Visible = false;
+            _txtBatchUrls.Inner.TextChanged += delegate { ClearUrlError(); };
+            _panelDownload.Controls.Add(_txtBatchUrls);
+
+            _lblUrlError = new CrispLabel();
+            _lblUrlError.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
+            _lblUrlError.ForeColor = BrandTheme.ErrorText;
+            _lblUrlError.Size = new Size(contentW, S(18));
+            _lblUrlError.Visible = false;
+            _panelDownload.Controls.Add(_lblUrlError);
+
+            _btnPaste = new IconButton(IconKind.Paste, "Colar link");
+            _btnPaste.Size = new Size(iconBtnW, S(34));
+            _btnPaste.Click += delegate
+            {
+                try
+                {
+                    if (!Clipboard.ContainsText()) return;
+                    string clip = Clipboard.GetText().Trim();
+                    if (_batchMode)
+                    {
+                        string existing = _txtBatchUrls.Text.Trim();
+                        _txtBatchUrls.Text = string.IsNullOrEmpty(existing) ? clip : (existing + Environment.NewLine + clip);
+                    }
+                    else
+                    {
+                        _txtUrl.Text = clip;
+                        _txtUrl.Inner.SelectionStart = _txtUrl.Text.Length;
+                    }
+                }
+                catch { }
+            };
+            _panelDownload.Controls.Add(_btnPaste);
+            tip.SetToolTip(_btnPaste, "Colar link da área de transferência");
+
+            _btnFetchFormats = new IconButton(IconKind.Formats, "Listar formatos e streams");
+            _btnFetchFormats.Size = new Size(iconBtnW, S(34));
+            _btnFetchFormats.Click += delegate { FetchFormatsForUrl(); };
+            _panelDownload.Controls.Add(_btnFetchFormats);
+            tip.SetToolTip(_btnFetchFormats, "Listar resoluções, streams e duração deste link");
+
+            _btnToggleBatch = new IconButton(IconKind.Batch, "Modo fila (vários links)");
+            _btnToggleBatch.Size = new Size(iconBtnW, S(34));
+            _btnToggleBatch.Click += delegate
+            {
+                _batchMode = !_batchMode;
+                if (_batchMode && !string.IsNullOrWhiteSpace(_txtUrl.Text) && string.IsNullOrWhiteSpace(_txtBatchUrls.Text))
+                {
+                    _txtBatchUrls.Text = _txtUrl.Text.Trim();
+                }
+                else if (!_batchMode && string.IsNullOrWhiteSpace(_txtUrl.Text) && !string.IsNullOrWhiteSpace(_txtBatchUrls.Text))
+                {
+                    string[] lines = _txtBatchUrls.Text.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (lines.Length > 0) _txtUrl.Text = lines[0].Trim();
+                }
+                _btnToggleBatch.IsActive = _batchMode;
+                _lblUrl.Text = _batchMode ? "ORIGEM · FILA DE LINKS" : "ORIGEM · LINK DO VÍDEO OU ÁUDIO";
+                _btnDownload.Text = _batchMode ? "BAIXAR FILA" : "BAIXAR ARQUIVO";
+                ReflowLayout();
+            };
+            _panelDownload.Controls.Add(_btnToggleBatch);
+            tip.SetToolTip(_btnToggleBatch, "Alternar modo fila (colar vários links)");
+
+            // Folder
+            _lblFolder = CreateSectionLabel("DESTINO · PASTA NO PC", 0, 0, contentW);
+            _lblFolder.LeadingIcon = LabelIconKind.DestIn;
+            _lblFolder.IconColor = BrandTheme.Foreground;
+            _panelDownload.Controls.Add(_lblFolder);
+
+            _txtFolder = new StyledTextBox(false);
+            _txtFolder.Size = new Size(contentW - iconBtnW - gap, S(34));
+            _panelDownload.Controls.Add(_txtFolder);
+
+            _btnBrowse = new IconButton(IconKind.FolderPick, "Escolher pasta de destino");
+            _btnBrowse.Size = new Size(iconBtnW, S(34));
+            _btnBrowse.Click += delegate
+            {
+                string chosen = NativeFolderDialog.SelectFolder(Handle, _txtFolder.Text.Trim());
+                if (!string.IsNullOrEmpty(chosen))
+                {
+                    _txtFolder.Text = chosen;
+                    SaveConfig();
+                }
+            };
+            _panelDownload.Controls.Add(_btnBrowse);
+            tip.SetToolTip(_btnBrowse, "Escolher pasta de destino");
+
+            // Format & Quality
+            int halfGap = S(12);
+            int formatW = S(268);
+            int qualityW = contentW - formatW - halfGap;
+
+            _lblFormat = CreateSectionLabel("FORMATO DO ARQUIVO", 0, 0, formatW);
+            _panelDownload.Controls.Add(_lblFormat);
+
+            _lblQuality = CreateSectionLabel("QUALIDADE · STREAM", formatW + halfGap, 0, qualityW);
+            _panelDownload.Controls.Add(_lblQuality);
+
+            _cmbFormat = new CleanSelectBox();
+            _cmbFormat.Size = new Size(formatW, S(34));
+            _cmbFormat.SelectedIndexChanged += OnFormatChanged;
+            _panelDownload.Controls.Add(_cmbFormat);
+
+            _cmbQuality = new CleanSelectBox();
+            _cmbQuality.Size = new Size(qualityW, S(34));
+            _cmbQuality.DropDownWidth = S(440);
+            _panelDownload.Controls.Add(_cmbQuality);
+
+            // Playlist + Advanced icon toggle with subtle "Avançado" label
+            _chkPlaylist = new CleanCheckBox();
+            _chkPlaylist.Text = "Baixar playlist inteira";
+            _chkPlaylist.Size = new Size(S(210), S(22));
+            _panelDownload.Controls.Add(_chkPlaylist);
+
+            _lblAdvancedHint = new CrispLabel();
+            _lblAdvancedHint.Text = "Avançado";
+            _lblAdvancedHint.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
+            _lblAdvancedHint.ForeColor = BrandTheme.MutedForeground;
+            _lblAdvancedHint.Cursor = Cursors.Hand;
+            _lblAdvancedHint.Size = new Size(S(64), S(22));
+            _lblAdvancedHint.Click += delegate { ToggleAdvancedPanel(); };
+            _panelDownload.Controls.Add(_lblAdvancedHint);
+
+            _btnToggleAdvanced = new IconButton(IconKind.Sliders, "Opções avançadas");
+            _btnToggleAdvanced.IsGhost = true;
+            _btnToggleAdvanced.Size = new Size(S(30), S(30));
+            _btnToggleAdvanced.Click += delegate { ToggleAdvancedPanel(); };
+            _panelDownload.Controls.Add(_btnToggleAdvanced);
+            tip.SetToolTip(_btnToggleAdvanced, "Opções avançadas (corte visual, legendas, cookies, SponsorBlock...)");
+            tip.SetToolTip(_lblAdvancedHint, "Abrir ou ocultar opções avançadas");
+
+            // Collapsible Advanced Panel
+            BuildAdvancedPanel(contentW, tip);
+            _panelDownload.Controls.Add(_panelAdvanced);
+
+            // Action Buttons (1 primary CTA + compact open-folder icon button)
+            int btnOpenW = S(42);
+            _btnDownload = new PillButton();
+            _btnDownload.Text = "BAIXAR ARQUIVO";
+            _btnDownload.ButtonStyle = PillButtonStyle.Accent;
+            _btnDownload.UseDisplayFont = true;
+            _btnDownload.Size = new Size(contentW - btnOpenW - gap, S(42));
+            _btnDownload.Click += delegate
+            {
+                if (_isRunningAction) CancelActiveProcess();
+                else StartDownload();
+            };
+            _panelDownload.Controls.Add(_btnDownload);
+
+            _btnOpenFolder = new IconButton(IconKind.FolderOpen, "Abrir pasta de destino");
+            _btnOpenFolder.Size = new Size(btnOpenW, S(42));
+            _btnOpenFolder.Click += delegate { OpenExplorerDir(_txtFolder.Text.Trim()); };
+            _panelDownload.Controls.Add(_btnOpenFolder);
+            tip.SetToolTip(_btnOpenFolder, "Abrir pasta de destino no Explorer");
+
+            _mainCard.Controls.Add(_panelDownload);
+        }
+
+        private void BuildAdvancedPanel(int contentW, ToolTip tip)
+        {
+            _panelAdvanced = new GlassPanel();
+            _panelAdvanced.DrawGlassCard = true;
+            _panelAdvanced.CornerRadius = 10f;
+            _panelAdvanced.Width = contentW;
+            _panelAdvanced.Visible = false;
+
+            int pad = S(14);
+            int innerW = contentW - (pad * 2);
+            int colGap = S(10);
+            int chipGap = S(6);
+            int y = S(12);
+
+            // Row 1: Compact Trim header (label + inline Start/End boxes) + Visual RangeTrimSlider
+            int miniTrimW = S(78);
+            _panelAdvanced.Controls.Add(CreateSectionLabel("CORTAR TRECHO", pad, y + S(6), S(160)));
+
+            _txtDlTrimEnd = new StyledTextBox(false);
+            _txtDlTrimEnd.Placeholder = "Fim";
+            _txtDlTrimEnd.Size = new Size(miniTrimW, S(28));
+            _txtDlTrimEnd.Location = new Point(pad + innerW - miniTrimW, y);
+            _txtDlTrimEnd.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
+            _panelAdvanced.Controls.Add(_txtDlTrimEnd);
+
+            _txtDlTrimStart = new StyledTextBox(false);
+            _txtDlTrimStart.Placeholder = "Início";
+            _txtDlTrimStart.Size = new Size(miniTrimW, S(28));
+            _txtDlTrimStart.Location = new Point(_txtDlTrimEnd.Left - miniTrimW - S(8), y);
+            _txtDlTrimStart.Inner.TextChanged += delegate { SyncDlTrimSliderFromText(); };
+            _panelAdvanced.Controls.Add(_txtDlTrimStart);
+            y += S(32);
+
+            _dlTrimSlider = new RangeTrimSlider();
+            _dlTrimSlider.Location = new Point(pad, y);
+            _dlTrimSlider.Size = new Size(innerW, S(36));
+            _dlTrimSlider.RangeChanged += delegate
+            {
+                if (_syncingDlTrim) return;
+                _syncingDlTrim = true;
+                if (_dlTrimSlider.IsFullRange)
+                {
+                    _txtDlTrimStart.Text = "";
+                    _txtDlTrimEnd.Text = "";
+                }
+                else
+                {
+                    _txtDlTrimStart.Text = RangeTrimSlider.FormatTimecode(_dlTrimSlider.StartSeconds);
+                    _txtDlTrimEnd.Text = RangeTrimSlider.FormatTimecode(_dlTrimSlider.EndSeconds);
+                }
+                _syncingDlTrim = false;
+            };
+            _panelAdvanced.Controls.Add(_dlTrimSlider);
+            y += S(44);
+
+            // Row 2: Tactile 1-click chips — Subtitles (left) | SponsorBlock (mid) | Extras (right)
+            int subStartX = pad;
+            int sbStartX = pad + S(200);
+            int extStartX = pad + S(366);
+
+            _panelAdvanced.Controls.Add(CreateSectionLabel("LEGENDAS · PT/EN", subStartX, y, S(188)));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("SPONSORBLOCK", sbStartX, y, S(156)));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("EXTRAS", extStartX, y, innerW - S(366)));
+            y += S(18);
+
+            // Subtitles chips
+            _chipSubEmbed = new ChipButton("Embutir");
+            _chipSubEmbed.Location = new Point(subStartX, y);
+            _chipSubEmbed.Size = new Size(S(66), S(30));
+            _chipSubEmbed.Click += delegate
+            {
+                _chipSubEmbed.IsActive = !_chipSubEmbed.IsActive;
+                if (_chipSubEmbed.IsActive) _chipSubSrt.IsActive = false;
+                if (!_chipSubEmbed.IsActive && !_chipSubSrt.IsActive) _chipSubAuto.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSubEmbed);
+            tip.SetToolTip(_chipSubEmbed, "Embutir legendas no arquivo de vídeo (PT/EN)");
+
+            _chipSubSrt = new ChipButton(".SRT");
+            _chipSubSrt.Location = new Point(_chipSubEmbed.Right + chipGap, y);
+            _chipSubSrt.Size = new Size(S(50), S(30));
+            _chipSubSrt.Click += delegate
+            {
+                _chipSubSrt.IsActive = !_chipSubSrt.IsActive;
+                if (_chipSubSrt.IsActive) _chipSubEmbed.IsActive = false;
+                if (!_chipSubEmbed.IsActive && !_chipSubSrt.IsActive) _chipSubAuto.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSubSrt);
+            tip.SetToolTip(_chipSubSrt, "Baixar legendas em arquivo .srt separado (PT/EN)");
+
+            _chipSubAuto = new ChipButton("+Auto");
+            _chipSubAuto.Location = new Point(_chipSubSrt.Right + chipGap, y);
+            _chipSubAuto.Size = new Size(S(56), S(30));
+            _chipSubAuto.Click += delegate
+            {
+                _chipSubAuto.IsActive = !_chipSubAuto.IsActive;
+                if (_chipSubAuto.IsActive && !_chipSubEmbed.IsActive && !_chipSubSrt.IsActive)
+                {
+                    _chipSubEmbed.IsActive = true;
+                }
+            };
+            _panelAdvanced.Controls.Add(_chipSubAuto);
+            tip.SetToolTip(_chipSubAuto, "Incluir legendas geradas automaticamente pelo YouTube");
+
+            // SponsorBlock chips
+            _chipSbSponsor = new ChipButton("Patrocínio");
+            _chipSbSponsor.Location = new Point(sbStartX, y);
+            _chipSbSponsor.Size = new Size(S(82), S(30));
+            _chipSbSponsor.Click += delegate
+            {
+                _chipSbSponsor.IsActive = !_chipSbSponsor.IsActive;
+                if (_chipSbSponsor.IsActive) _chipSbAll.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSbSponsor);
+            tip.SetToolTip(_chipSbSponsor, "Remover segmentos patrocinados (SponsorBlock)");
+
+            _chipSbAll = new ChipButton("Tudo");
+            _chipSbAll.Location = new Point(_chipSbSponsor.Right + chipGap, y);
+            _chipSbAll.Size = new Size(S(56), S(30));
+            _chipSbAll.Click += delegate
+            {
+                _chipSbAll.IsActive = !_chipSbAll.IsActive;
+                if (_chipSbAll.IsActive) _chipSbSponsor.IsActive = false;
+            };
+            _panelAdvanced.Controls.Add(_chipSbAll);
+            tip.SetToolTip(_chipSbAll, "Remover patrocinadores, intros, outros e avisos (SponsorBlock)");
+
+            // Extras chips
+            _chipEmbedMeta = new ChipButton("Capa/Meta");
+            _chipEmbedMeta.Location = new Point(extStartX, y);
+            _chipEmbedMeta.Size = new Size(S(86), S(30));
+            _chipEmbedMeta.Click += delegate { _chipEmbedMeta.IsActive = !_chipEmbedMeta.IsActive; };
+            _panelAdvanced.Controls.Add(_chipEmbedMeta);
+            tip.SetToolTip(_chipEmbedMeta, "Embutir capa (thumbnail) e metadados no arquivo");
+
+            _chipSplitChapters = new ChipButton("Capítulos");
+            _chipSplitChapters.Location = new Point(_chipEmbedMeta.Right + chipGap, y);
+            _chipSplitChapters.Size = new Size(pad + innerW - (_chipEmbedMeta.Right + chipGap), S(30));
+            _chipSplitChapters.Click += delegate { _chipSplitChapters.IsActive = !_chipSplitChapters.IsActive; };
+            _panelAdvanced.Controls.Add(_chipSplitChapters);
+            tip.SetToolTip(_chipSplitChapters, "Dividir vídeo em arquivos separados por capítulo");
+            y += S(42);
+
+            // Row 3: Cookies (only dropdown needed) | Rate Limit | Proxy | Output Filename Template
+            int cookW = S(132);
+            int rateW = S(84);
+            int proxyW = S(142);
+            int tplW = innerW - cookW - rateW - proxyW - (colGap * 3);
+
+            _panelAdvanced.Controls.Add(CreateSectionLabel("COOKIES", pad, y, cookW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("VELOCIDADE", pad + cookW + colGap, y, rateW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("PROXY", pad + cookW + rateW + (colGap * 2), y, proxyW));
+            _panelAdvanced.Controls.Add(CreateSectionLabel("NOME DO ARQUIVO", pad + cookW + rateW + proxyW + (colGap * 3), y, tplW));
+            y += S(18);
+
+            _cmbCookies = new CleanSelectBox();
+            _cmbCookies.Location = new Point(pad, y);
+            _cmbCookies.Size = new Size(cookW, S(30));
+            _panelAdvanced.Controls.Add(_cmbCookies);
+
+            _txtRateLimit = new StyledTextBox(false);
+            _txtRateLimit.Placeholder = "ex: 5M";
+            _txtRateLimit.Location = new Point(pad + cookW + colGap, y);
+            _txtRateLimit.Size = new Size(rateW, S(30));
+            _panelAdvanced.Controls.Add(_txtRateLimit);
+
+            _txtProxy = new StyledTextBox(false);
+            _txtProxy.Placeholder = "http://host:porta";
+            _txtProxy.Location = new Point(pad + cookW + rateW + (colGap * 2), y);
+            _txtProxy.Size = new Size(proxyW, S(30));
+            _panelAdvanced.Controls.Add(_txtProxy);
+
+            _txtOutputTemplate = new StyledTextBox(false);
+            _txtOutputTemplate.Text = "%(title)s.%(ext)s";
+            _txtOutputTemplate.Location = new Point(pad + cookW + rateW + proxyW + (colGap * 3), y);
+            _txtOutputTemplate.Size = new Size(tplW, S(30));
+            _panelAdvanced.Controls.Add(_txtOutputTemplate);
+
+            _panelAdvanced.Height = y + S(42);
+        }
+
+        private void ToggleAdvancedPanel()
+        {
+            if (_isBusy) return;
+            _advancedExpanded = !_advancedExpanded;
+            _btnToggleAdvanced.IsActive = _advancedExpanded;
+            _lblAdvancedHint.ForeColor = _advancedExpanded ? BrandTheme.Foreground : BrandTheme.MutedForeground;
+            ReflowLayout();
+        }
+
+        private void SyncDlTrimSliderFromText()
+        {
+            if (_syncingDlTrim || _dlTrimSlider == null) return;
+            _syncingDlTrim = true;
+            double s = ToolManager.ParseTimecodeSeconds(_txtDlTrimStart.Text);
+            double e = ToolManager.ParseTimecodeSeconds(_txtDlTrimEnd.Text);
+            _dlTrimSlider.SetRangeFromSeconds(s < 0 ? 0 : s, e <= 0 ? _dlTrimSlider.DurationSeconds : e);
+            _syncingDlTrim = false;
+        }
+
+        private void ShowUrlError(string msg)
+        {
+            if (_batchMode) _txtBatchUrls.HasError = true;
+            else _txtUrl.HasError = true;
+            _lblUrlError.Text = msg;
+            if (!_lblUrlError.Visible)
+            {
+                _lblUrlError.Visible = true;
+                ReflowLayout();
+            }
+            if (_batchMode) _txtBatchUrls.Inner.Focus();
+            else _txtUrl.Inner.Focus();
+        }
+
+        private void ClearUrlError()
+        {
+            _txtUrl.HasError = false;
+            _txtBatchUrls.HasError = false;
+            if (_lblUrlError.Visible)
+            {
+                _lblUrlError.Visible = false;
+                ReflowLayout();
+            }
+        }
+
+        private void PopulateDownloadPresets()
+        {
+            _cmbFormat.Items.Clear();
+            _cmbFormat.Items.Add(new FormatPreset("sep_v", "── VÍDEO ──", false, "", true));
+            _cmbFormat.Items.Add(new FormatPreset("video_mp4_compat", "MP4 (compatível H.264/AAC)", false,
+                "--merge-output-format mp4 --remux-video mp4 -S vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_best", "Melhor original (sem converter)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_mp4", "MP4 (qualidade original)", false, "--merge-output-format mp4 --remux-video mp4", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_mkv", "MKV", false, "--merge-output-format mkv --remux-video mkv", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_webm", "WEBM", false, "--merge-output-format webm --remux-video webm", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_mov", "MOV", false, "--merge-output-format mov --remux-video mov", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_avi", "AVI (recodificar)", false, "--recode-video avi", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_flv", "FLV (recodificar)", false, "--recode-video flv", false));
+            _cmbFormat.Items.Add(new FormatPreset("video_gif", "GIF (recodificar)", false, "--recode-video gif", false));
+
+            _cmbFormat.Items.Add(new FormatPreset("sep_a", "── ÁUDIO ──", true, "", true));
+            _cmbFormat.Items.Add(new FormatPreset("audio_mp3", "MP3 (melhor qualidade)", true, "-x --audio-format mp3 --audio-quality 0", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_m4a", "M4A", true, "-x --audio-format m4a --audio-quality 0", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_wav", "WAV (sem compressão)", true, "-x --audio-format wav", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_flac", "FLAC (lossless)", true, "-x --audio-format flac", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_opus", "OPUS", true, "-x --audio-format opus --audio-quality 0", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_aac", "AAC", true, "-x --audio-format aac --audio-quality 0", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_vorbis", "OGG / Vorbis", true, "-x --audio-format vorbis --audio-quality 0", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_alac", "ALAC (Apple lossless)", true, "-x --audio-format alac", false));
+            _cmbFormat.Items.Add(new FormatPreset("audio_best", "Áudio original (sem converter)", true, "-x --audio-format best", false));
+            _cmbFormat.SelectedIndex = 1;
+
+            ResetQualityPresets();
+
+            _cmbCookies.Items.Add(new OptionItem("none", "Nenhum", "", false));
+            _cmbCookies.Items.Add(new OptionItem("chrome", "Chrome", "", false));
+            _cmbCookies.Items.Add(new OptionItem("edge", "Edge", "", false));
+            _cmbCookies.Items.Add(new OptionItem("firefox", "Firefox", "", false));
+            _cmbCookies.Items.Add(new OptionItem("brave", "Brave", "", false));
+            _cmbCookies.Items.Add(new OptionItem("opera", "Opera", "", false));
+            _cmbCookies.Items.Add(new OptionItem("vivaldi", "Vivaldi", "", false));
+            _cmbCookies.SelectedIndex = 0;
+        }
+
+        private void ResetQualityPresets()
+        {
+            _cmbQuality.Items.Clear();
+            _cmbQuality.Items.Add(new QualityOption("Melhor disponível (automático)", "", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 2160p (4K)", "bv*[height<=2160]+ba/b[height<=2160]/b", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 1440p (2K)", "bv*[height<=1440]+ba/b[height<=1440]/b", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 1080p (Full HD)", "bv*[height<=1080]+ba/b[height<=1080]/b", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 720p (HD)", "bv*[height<=720]+ba/b[height<=720]/b", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 480p", "bv*[height<=480]+ba/b[height<=480]/b", false, false, false));
+            _cmbQuality.Items.Add(new QualityOption("Até 360p", "bv*[height<=360]+ba/b[height<=360]/b", false, false, false));
+            _cmbQuality.SelectedIndex = 0;
+        }
+
+        private void OnFormatChanged(object sender, EventArgs e)
+        {
+            FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
+            if (preset == null || preset.IsSeparator) return;
+            QualityOption q = _cmbQuality.SelectedItem as QualityOption;
+            if (preset.IsAudio && q != null && !q.IsCustomStream && !string.IsNullOrEmpty(q.FormatSelector))
+            {
+                _cmbQuality.SelectedIndex = 0;
+            }
+            SaveConfig();
+        }
+
+        private void RunYtDlpUpdate()
+        {
+            if (_isBusy) return;
+            if (!EnsureToolsReadyOrPrompt(true, false, delegate { RunYtDlpUpdate(); })) return;
+
+            BeginBusyState("ATUALIZANDO", false, true);
+            SetStatus("Verificando atualização do yt-dlp...", false);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string lastLine = "";
+                int code = -1;
+                try
+                {
+                    code = RunToolProcess(ToolManager.GetYtDlpPath(), "-U",
+                        delegate(string line)
+                        {
+                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        },
+                        delegate(string line)
+                        {
+                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        });
+                }
+                catch (Exception ex) { lastLine = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    EndBusyState();
+
+                    if (code == 0)
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _progressBar.Value = 100;
+                        _header.SetBadge("PRONTO", BrandTheme.Success);
+                        SetStatus(string.IsNullOrEmpty(lastLine) ? "yt-dlp atualizado!" : lastLine, false);
+                    }
+                    else
+                    {
+                        _header.SetBadge("AVISO", BrandTheme.Accent);
+                        SetStatus(string.IsNullOrEmpty(lastLine) ? "Clique em >_ para ver o log da atualização." : lastLine, true);
+                    }
+                });
+            });
+        }
+
+        private void FetchFormatsForUrl()
+        {
+            if (_isBusy) return;
+            string url = _txtUrl.Text.Trim();
+            if (string.IsNullOrEmpty(url))
+            {
+                ShowUrlError("Cole um link válido antes de listar os formatos.");
+                return;
+            }
+            if (!EnsureToolsReadyOrPrompt(true, false, delegate { FetchFormatsForUrl(); })) return;
+
+            BeginBusyState("LENDO", false, false);
+            SetStatus("Consultando formatos disponíveis no yt-dlp...", false);
+
+            string cookiesKey = GetSelectedOptionKey(_cmbCookies);
+            string extraCookie = (!string.IsNullOrEmpty(cookiesKey) && cookiesKey != "none") ? ("--cookies-from-browser " + cookiesKey + " ") : "";
+            string args = extraCookie + "--no-playlist --dump-single-json --no-warnings " + ToolManager.QuoteArg(url);
+            AppendLog("> yt-dlp " + args);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string stdout = "";
+                string stderr = "";
+                int exitCode = -1;
+                try
+                {
+                    StringBuilder outSb = new StringBuilder();
+                    StringBuilder errSb = new StringBuilder();
+                    exitCode = RunToolProcess(ToolManager.GetYtDlpPath(), args,
+                        delegate(string line) { outSb.AppendLine(line); },
+                        delegate(string line) { errSb.AppendLine(line); });
+                    stdout = outSb.ToString();
+                    stderr = errSb.ToString();
+                }
+                catch (Exception ex) { stderr = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    EndBusyState();
+
+                    if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
+                    {
+                        if (!string.IsNullOrWhiteSpace(stderr)) AppendLog(stderr.Trim());
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus("Não foi possível listar formatos. Clique em >_ para ver o log.", true);
+                        return;
+                    }
+
+                    try
+                    {
+                        int count;
+                        string title;
+                        double durationSec;
+                        List<QualityOption> streams = ParseYtDlpJsonFormats(stdout, out title, out count, out durationSec);
+                        if (durationSec > 0)
+                        {
+                            _syncingDlTrim = true;
+                            _dlTrimSlider.SetDuration(durationSec, true);
+                            _syncingDlTrim = false;
+                        }
+                        ResetQualityPresets();
+                        if (streams.Count > 0)
+                        {
+                            _cmbQuality.Items.Add(new QualityOption("── STREAMS DESTE LINK (" + streams.Count + ") ──", "", false, false, true));
+                            foreach (QualityOption opt in streams) _cmbQuality.Items.Add(opt);
+                            _loadedStreamsUrl = url;
+                            string shortTitle = string.IsNullOrEmpty(title) ? "Link carregado" : title;
+                            if (shortTitle.Length > 46) shortTitle = shortTitle.Substring(0, 46) + "...";
+                            _header.SetBadge("PRONTO", BrandTheme.Success);
+                            SetStatus(shortTitle + " · " + count + " streams carregados", false);
+                            _cmbQuality.DroppedDown = true;
+                        }
+                        else
+                        {
+                            _header.SetBadge("PRONTO", BrandTheme.MutedForeground);
+                            SetStatus("Nenhum stream extra listado para este link.", false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendLog("Erro ao ler JSON: " + ex.Message);
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus("Erro ao interpretar os formatos retornados.", true);
+                    }
+                });
+            });
+        }
+
+        private void StartDownload()
+        {
+            if (_isBusy) return;
+
+            List<string> urls = new List<string>();
+            if (_batchMode)
+            {
+                string[] lines = _txtBatchUrls.Text.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string l in lines)
+                {
+                    string t = l.Trim();
+                    if (!string.IsNullOrEmpty(t)) urls.Add(t);
+                }
+            }
+            else
+            {
+                string single = _txtUrl.Text.Trim();
+                if (!string.IsNullOrEmpty(single)) urls.Add(single);
+            }
+
+            if (urls.Count == 0)
+            {
+                ShowUrlError(_batchMode ? "Adicione pelo menos um link na fila." : "Cole um link antes de baixar.");
+                return;
+            }
+
+            string folder = _txtFolder.Text.Trim();
+            if (string.IsNullOrEmpty(folder)) { SetStatus("Escolha uma pasta de destino.", true); return; }
+            try { if (!Directory.Exists(folder)) Directory.CreateDirectory(folder); }
+            catch (Exception ex) { SetStatus("Pasta inválida: " + ex.Message, true); return; }
+
+            if (!EnsureToolsReadyOrPrompt(true, true, delegate { StartDownload(); })) return;
+
+            SaveConfig();
+
+            FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
+            QualityOption quality = _cmbQuality.SelectedItem as QualityOption;
+            bool allowPlaylist = _chkPlaylist.Checked;
+            string trimStart = _txtDlTrimStart.Text.Trim();
+            string trimEnd = _txtDlTrimEnd.Text.Trim();
+            string subsKey = "none";
+            if (_chipSubEmbed.IsActive) subsKey = _chipSubAuto.IsActive ? "embed_auto" : "embed";
+            else if (_chipSubSrt.IsActive) subsKey = _chipSubAuto.IsActive ? "srt_auto" : "srt";
+            string cookiesKey = GetSelectedOptionKey(_cmbCookies);
+            string sbKey = _chipSbAll.IsActive ? "all" : (_chipSbSponsor.IsActive ? "sponsor" : "none");
+            bool embedMeta = _chipEmbedMeta.IsActive;
+            bool splitChap = _chipSplitChapters.IsActive;
+            string rateLimit = _txtRateLimit.Text.Trim();
+            string proxyUrl = _txtProxy.Text.Trim();
+            string outTpl = _txtOutputTemplate.Text.Trim();
+
+            BeginBusyState("BAIXANDO", true, true);
+            SetStatus(urls.Count > 1 ? string.Format("Iniciando fila ({0} links)...", urls.Count) : "Iniciando download...", false);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int succeeded = 0;
+                int failed = 0;
+                string lastErrorLine = "";
+
+                for (int i = 0; i < urls.Count && !_cancelRequested; i++)
+                {
+                    int idx = i + 1;
+                    int total = urls.Count;
+                    string prefix = total > 1 ? string.Format("[{0}/{1}] ", idx, total) : "";
+
+                    YtDlpJobOptions job = new YtDlpJobOptions();
+                    job.Url = urls[i];
+                    job.Folder = folder;
+                    job.Preset = preset;
+                    job.Quality = quality;
+                    job.AllowPlaylist = allowPlaylist;
+                    job.TrimStart = trimStart;
+                    job.TrimEnd = trimEnd;
+                    job.SubtitlesKey = subsKey;
+                    job.CookiesBrowser = cookiesKey;
+                    job.SponsorBlockKey = sbKey;
+                    job.EmbedThumbMeta = embedMeta;
+                    job.SplitChapters = splitChap;
+                    job.RateLimit = rateLimit;
+                    job.ProxyUrl = proxyUrl;
+                    job.OutputTemplate = outTpl;
+
+                    string args = ToolManager.BuildYtDlpArguments(job);
+                    RunOnUi(delegate
+                    {
+                        AppendLog("> yt-dlp " + args);
+                        _progressBar.Indeterminate = true;
+                        SetStatus(prefix + "Iniciando download...", false);
+                    });
+
+                    int exitCode = -1;
+                    try
+                    {
+                        exitCode = RunToolProcess(ToolManager.GetYtDlpPath(), args,
+                            delegate(string line) { HandleDownloadLine(line, prefix); },
+                            delegate(string line)
+                            {
+                                if (line.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) >= 0) lastErrorLine = line;
+                                HandleDownloadLine(line, prefix);
+                            });
+                    }
+                    catch (Exception ex)
+                    {
+                        lastErrorLine = ex.Message;
+                        RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                    }
+
+                    if (exitCode == 0) succeeded++;
+                    else if (!_cancelRequested) failed++;
+                }
+
+                RunOnUi(delegate
+                {
+                    EndBusyState();
+
+                    if (_cancelRequested)
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
+                        SetStatus("Download cancelado.", false);
+                    }
+                    else if (failed == 0)
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _progressBar.Value = 100;
+                        _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
+                        SetStatus(urls.Count > 1 ? string.Format("Fila concluída ({0} baixados)!", succeeded) : "Download concluído!", false);
+                    }
+                    else
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        string msg = urls.Count > 1
+                            ? string.Format("Concluído com erros: {0} OK, {1} falhas. Clique em >_ para ver o log.", succeeded, failed)
+                            : (string.IsNullOrEmpty(lastErrorLine) ? "Erro no download. Clique em >_ para ver o log." : lastErrorLine);
+                        SetStatus(msg, true);
+                    }
+                });
+            });
+        }
+
+        private void HandleDownloadLine(string line, string prefix)
+        {
+            RunOnUi(delegate
+            {
+                AppendLog(line);
+                Match m = ProgressRegex.Match(line);
+                if (m.Success)
+                {
+                    double pct;
+                    if (double.TryParse(m.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pct))
+                    {
+                        _progressBar.Indeterminate = false;
+                        _progressBar.Value = pct;
+                        SetStatus(string.Format("{0}Baixando {1:0.0}% · {2}", prefix, pct, m.Groups[2].Value.Trim()), false);
+                        return;
+                    }
+                }
+                if (line.StartsWith("[ExtractAudio]") || line.StartsWith("[Merger]") || line.StartsWith("[VideoRemuxer]") || line.StartsWith("[VideoConvertor]") || line.StartsWith("[EmbedThumbnail]") || line.StartsWith("[SplitChapters]"))
+                {
+                    _progressBar.Indeterminate = true;
+                    _header.SetBadge("CONVERTENDO", BrandTheme.Accent);
+                    SetStatus(prefix + "Processando / finalizando arquivo...", false);
+                }
+                else if (line.StartsWith("[download] Destination:"))
+                {
+                    string file = Path.GetFileName(line.Substring("[download] Destination:".Length).Trim());
+                    SetStatus(prefix + "Baixando: " + file, false);
+                }
+            });
+        }
+
+        private List<QualityOption> ParseYtDlpJsonFormats(string json, out string title, out int totalCount, out double durationSec)
+        {
+            title = "";
+            totalCount = 0;
+            durationSec = 0;
+            JavaScriptSerializer serializer = new JavaScriptSerializer();
+            serializer.MaxJsonLength = int.MaxValue;
+            Dictionary<string, object> root = serializer.DeserializeObject(json) as Dictionary<string, object>;
+            List<QualityOption> result = new List<QualityOption>();
+            if (root == null) return result;
+
+            title = GetDictString(root, "title");
+            durationSec = GetDictDouble(root, "duration");
+            object[] formatsObj = root.ContainsKey("formats") ? root["formats"] as object[] : null;
+            if (formatsObj == null) return result;
+
+            List<StreamEntry> videos = new List<StreamEntry>();
+            List<StreamEntry> audios = new List<StreamEntry>();
+
+            foreach (object item in formatsObj)
+            {
+                Dictionary<string, object> f = item as Dictionary<string, object>;
+                if (f == null) continue;
+                string id = GetDictString(f, "format_id");
+                string ext = GetDictString(f, "ext");
+                string vcodec = GetDictString(f, "vcodec");
+                string acodec = GetDictString(f, "acodec");
+                if (string.IsNullOrEmpty(id) || ext == "mhtml" || id.StartsWith("sb")) continue;
+
+                bool hasVideo = !string.IsNullOrEmpty(vcodec) && vcodec != "none";
+                bool hasAudio = !string.IsNullOrEmpty(acodec) && acodec != "none";
+                if (!hasVideo && !hasAudio) continue;
+
+                int height = GetDictInt(f, "height");
+                double fps = GetDictDouble(f, "fps");
+                double tbr = GetDictDouble(f, "tbr");
+                double abr = GetDictDouble(f, "abr");
+                long size = GetDictLong(f, "filesize");
+                if (size <= 0) size = GetDictLong(f, "filesize_approx");
+                string note = GetDictString(f, "format_note");
+
+                StreamEntry entry = new StreamEntry();
+                entry.Height = height;
+                entry.Fps = fps;
+                entry.Bitrate = hasVideo ? tbr : (abr > 0 ? abr : tbr);
+
+                if (hasVideo)
+                {
+                    string res = height > 0 ? (height + "p" + (fps >= 48 ? ((int)Math.Round(fps)).ToString() : "")) : (!string.IsNullOrEmpty(note) ? note : "Vídeo");
+                    string audioTag = hasAudio ? "V+A" : "Vídeo (+áudio)";
+                    string sizeText = size > 0 ? " · " + ToolManager.FormatBytesReadable(size) : "";
+                    entry.Label = string.Format("[{0}] {1} · {2} · {3} · {4}{5}", id, res, ext, ShortCodec(vcodec), audioTag, sizeText);
+                    entry.Selector = hasAudio ? id : (id + "+ba/" + id);
+                    videos.Add(entry);
+                }
+                else
+                {
+                    string brText = entry.Bitrate > 0 ? ((int)Math.Round(entry.Bitrate) + "k") : "";
+                    string sizeText = size > 0 ? " · " + ToolManager.FormatBytesReadable(size) : "";
+                    string parts = string.IsNullOrEmpty(brText) ? ShortCodec(acodec) : (ShortCodec(acodec) + " · " + brText);
+                    entry.Label = string.Format("[{0}] Áudio · {1} · {2}{3}", id, ext, parts, sizeText);
+                    entry.Selector = id;
+                    audios.Add(entry);
+                }
+            }
+
+            videos.Sort(delegate(StreamEntry a, StreamEntry b)
+            {
+                int c = b.Height.CompareTo(a.Height);
+                if (c != 0) return c;
+                c = b.Fps.CompareTo(a.Fps);
+                if (c != 0) return c;
+                return b.Bitrate.CompareTo(a.Bitrate);
+            });
+            audios.Sort(delegate(StreamEntry a, StreamEntry b) { return b.Bitrate.CompareTo(a.Bitrate); });
+
+            foreach (StreamEntry v in videos) result.Add(new QualityOption(v.Label, v.Selector, true, false, false));
+            foreach (StreamEntry a in audios) result.Add(new QualityOption(a.Label, a.Selector, true, true, false));
+            totalCount = result.Count;
+            return result;
+        }
+
+        private class StreamEntry
+        {
+            public string Label;
+            public string Selector;
+            public int Height;
+            public double Fps;
+            public double Bitrate;
+        }
+
+        private static string ShortCodec(string codec)
+        {
+            if (string.IsNullOrEmpty(codec)) return "";
+            int dot = codec.IndexOf('.');
+            return dot > 0 ? codec.Substring(0, dot) : codec;
+        }
+
+    }
+}

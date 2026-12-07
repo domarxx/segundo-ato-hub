@@ -145,7 +145,7 @@ if (-not ("SegundoAtoIcoGen" -as [type])) {
 [SegundoAtoIcoGen]::Generate($icoFile)
 
 $srcFiles = Get-ChildItem (Join-Path $root "src") -Filter "*.cs" | Select-Object -ExpandProperty FullName
-$outExe = Join-Path $distDir "Segundo Ato YTDLP Simple.exe"
+$outExe = Join-Path $distDir "Segundo Ato Hub.exe"
 
 $cscArgs = @(
     "/nologo",
