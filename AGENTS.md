@@ -1,9 +1,9 @@
 # AGENTS.md — YTDLP_GUI (`Segundo Ato YTDLP Simple`)
 
 ## 1. Visão Geral e Stack
-- **Propósito:** Interface gráfica minimalista, nativa e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp`** (todos os formatos, streams, fila, corte, legendas, cookies, SponsorBlock, metadados, capítulos, proxy/velocidade, auto-update) e **conversão de mídia via `FFmpeg`** (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, extração de áudio, resolução/Reels, FPS, rotação, corte, loudnorm, drag-and-drop).
+- **Propósito:** Interface gráfica minimalista, nativa e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp`** (todos os formatos, streams, fila, corte, legendas, cookies, SponsorBlock, metadados, capítulos, proxy/velocidade, auto-update), **conversão de mídia via `FFmpeg`** (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, extração de áudio, resolução/Reels, FPS, rotação, corte, loudnorm, drag-and-drop) e **cópia de pastas gigantes do Google Drive via `rclone`** (público e privado via OAuth somente-leitura, estimativa rápida de peso/espaço em disco e retomada automática).
 - **Stack:** C# 5 (.NET Framework 4.x / WinForms), compilado diretamente com o `csc.exe` nativo do Windows (`Zero-Dependency`, sem SDK externo, sem Node/Python em runtime).
-- **Dependências de runtime:** Auto-gerenciadas via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\YTDlpSimple\bin\` → `PATH` do Windows). Se `yt-dlp.exe` ou `ffmpeg.exe` faltarem, exibe `DependencyPromptForm` (aviso transparente com links oficiais no GitHub) e baixa/extrai após confirmação.
+- **Dependências de runtime:** Auto-gerenciadas via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\YTDlpSimple\bin\` → `PATH` do Windows). Se `yt-dlp.exe`, `ffmpeg.exe` ou `rclone.exe` (sob demanda na aba Drive) faltarem, exibe `DependencyPromptForm` (aviso transparente com links oficiais no GitHub) e baixa/extrai após confirmação.
 
 ## 2. Comandos de Build e Execução
 - **Compilar executável portátil (`dist/Segundo Ato YTDLP Simple.exe`):**
@@ -30,11 +30,11 @@
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato YTDLP Simple.exe` (~210 KB).
 - `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release com `Segundo-Ato-YTDLP-Simple.exe` anexado a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`2.7.3`).
+- `VERSION` — Versão atual SemVer (`2.8.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.
-- Preferências locais salvas em `%LOCALAPPDATA%\YTDlpSimple\config.txt`.
+- Preferências locais salvas em `%LOCALAPPDATA%\YTDlpSimple\config.txt` e token OAuth somente-leitura do Google Drive em `%LOCALAPPDATA%\YTDlpSimple\rclone.conf`.
 - Binários baixados pelo auto-setup ficam isolados em `%LOCALAPPDATA%\YTDlpSimple\bin\`.
 
 ## 5. Armadilhas Conhecidas e Versionamento

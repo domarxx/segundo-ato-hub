@@ -35,7 +35,8 @@ jobs:
           ### Principais recursos
           - **Aba Baixar (yt-dlp):** suporte a mais de 1.000 sites (YouTube, Instagram, TikTok, X, Vimeo, Twitch, SoundCloud e mais), seleção de formato/qualidade/streams, fila em lote, corte visual por timeline, legendas, cookies do navegador, SponsorBlock e metadados.
           - **Aba Converter (FFmpeg):** conversão de vídeo e áudio com drag-and-drop (H.264, H.265/HEVC, ProRes 422, remux, GIF otimizado, MP3/WAV/FLAC/M4A/OPUS/OGG), chips rápidos de qualidade, normalização/mudo, rotação, FPS e corte visual.
-          - **Auto-setup e Auto-update:** baixa ``yt-dlp`` e ``FFmpeg`` mediante confirmação na primeira execução e avisa automaticamente quando houver novas versões.
+          - **Aba Drive (rclone):** cópia rápida e retomável de pastas gigantes ou arquivos do Google Drive (públicos e privados via OAuth somente-leitura), estimativa rápida de peso/arquivos/espaço em disco antes de baixar e conexões paralelas (`2x`–`12x`).
+          - **Auto-setup e Auto-update:** baixa ``yt-dlp``, ``FFmpeg`` e ``rclone`` (sob demanda) mediante confirmação e avisa automaticamente quando houver novas versões.
 
           > **Nota (Windows SmartScreen):** por ser open-source sem certificado pago de assinatura digital, o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução — clique em **Mais informações → Executar assim mesmo**.
           "@

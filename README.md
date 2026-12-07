@@ -1,6 +1,6 @@
 # Segundo Ato YTDLP Simple
 
-Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, reunindo o motor **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads) e o **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) em um único executável portátil (~210 KB).
+Interface gráfica minimalista, nativa para Windows e com identidade visual **Segundo Ato**, reunindo **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads), **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) e **[rclone](https://github.com/rclone/rclone)** (cópia de pastas gigantes do Google Drive) em um único executável portátil (~233 KB).
 
 <p align="center">
   <img src="assets/preview.png" alt="Segundo Ato YTDLP Simple — Interface principal" width="640" />
@@ -40,8 +40,13 @@ Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — al
 - **Ajustes rápidos:** qualidade/compressão (CRF 18 / 23 / 28 / Copy), resolução (4K, 1080p, 720p, 480p, **Vertical 1080x1920 Reels/Shorts**), FPS (60/30/24), rotação (90°/180°), corte de trecho (início/fim) e áudio (manter, normalizar `loudnorm` ou mudo).
 - **Progresso real** via `ffprobe` + `-progress pipe:1`, sem nunca sobrescrever o arquivo original.
 
+### Aba DRIVE (`rclone` — Pastas gigantes do Google Drive)
+- **Público e privado no mesmo fluxo:** conecte uma conta Google 1 única vez em modo **somente leitura** (`drive.readonly`) e cole qualquer link de pasta ou arquivo do Google Drive (público ou compartilhado com você).
+- **Estimativa rápida antes de baixar:** clique no ícone de lupa (`rclone size --fast-list`) para ver a quantidade de arquivos, o peso total em GB/TB e se há espaço livre suficiente no disco de destino — sem baixar nada antes nem atrasar o download.
+- **Retomada automática e paralelismo:** se a internet cair ou você cancelar, basta clicar de novo para retomar exatamente de onde parou; ajuste conexões simultâneas (`2x` / `4x` / `8x` / `12x`) e limite de velocidade opcional.
+
 ### Auto-setup transparente & Auto-update
-- **Dependências automáticas:** em PCs sem `yt-dlp` ou `FFmpeg`, o app exibe um aviso claro com links oficiais no GitHub e só baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` após confirmação.
+- **Dependências automáticas:** em PCs sem `yt-dlp`, `FFmpeg` ou `rclone` (este baixado apenas sob demanda ao usar a aba Drive), o app exibe um aviso claro com links oficiais no GitHub e só baixa os binários em `%LOCALAPPDATA%\YTDlpSimple\bin\` após confirmação.
 - **Aviso de nova versão:** ao abrir, verifica silenciosamente se há uma versão SemVer mais nova neste repositório (Releases ou Tags) e permite atualizar o `.exe` com 1 clique.
 
 ## Como usar

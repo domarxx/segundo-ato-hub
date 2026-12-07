@@ -834,7 +834,7 @@ namespace YtDlpSimple
                     });
                     g.DrawLine(p, x + 2f, y + sz - 1.5f, x + sz - 2f, y + sz - 1.5f);
                 }
-                else
+                else if (idx == 1)
                 {
                     // Convert / swap cycle icon
                     RectangleF arcR = new RectangleF(x + 1.5f, y + 1.5f, sz - 3f, sz - 3f);
@@ -842,6 +842,14 @@ namespace YtDlpSimple
                     g.DrawArc(p, arcR, 20, 145);
                     g.DrawLine(p, x + sz - 2.2f, y + 2.2f, x + sz - 2.0f, y + 5.0f);
                     g.DrawLine(p, x + 2.2f, y + sz - 2.2f, x + 2.0f, y + sz - 5.0f);
+                }
+                else
+                {
+                    // Cloud / Drive icon
+                    g.DrawArc(p, x + 1.0f, y + 4.8f, 4.6f, 4.6f, 90, 180);
+                    g.DrawArc(p, x + 2.8f, y + 2.2f, 5.6f, 5.6f, 185, 165);
+                    g.DrawArc(p, x + 6.4f, y + 4.8f, 4.6f, 4.6f, 270, 180);
+                    g.DrawLine(p, x + 3.2f, y + 9.4f, x + 8.8f, y + 9.4f);
                 }
             }
         }
@@ -1535,7 +1543,8 @@ namespace YtDlpSimple
         Sliders,
         SameFolder,
         MuteAudio,
-        NormalizeAudio
+        NormalizeAudio,
+        Estimate
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1816,6 +1825,12 @@ namespace YtDlpSimple
                         g.DrawLine(p, cx, cy - 3.2f, cx, cy + 3.2f);
                         g.DrawLine(p, cx + 2.8f, cy - 5.6f, cx + 2.8f, cy + 5.6f);
                         g.DrawLine(p, cx + 5.5f, cy - 2.2f, cx + 5.5f, cy + 2.2f);
+                        break;
+
+                    case IconKind.Estimate:
+                        // Magnifier / size inspection icon
+                        g.DrawEllipse(p, cx - 5.5f, cy - 5.5f, 8.6f, 8.6f);
+                        g.DrawLine(p, cx + 1.8f, cy + 1.8f, cx + 5.8f, cy + 5.8f);
                         break;
                 }
             }

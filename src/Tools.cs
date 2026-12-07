@@ -9,6 +9,7 @@ using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -17,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato YTDLP Simple";
-        public const string Version = "2.7.3";
+        public const string Version = "2.8.0";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-ytdlp-simple";
@@ -318,12 +319,28 @@ namespace YtDlpSimple
         public string RotationKey;  // none, cw90, ccw90, rot180
     }
 
+    class RcloneJobOptions
+    {
+        public string DriveId;
+        public bool IsSingleFile;
+        public string DestinationFolder;
+        public int Transfers;
+        public string BwLimit;
+    }
+
     static class ToolManager
     {
         public const string YtDlpRepoUrl = "https://github.com/yt-dlp/yt-dlp";
         public const string YtDlpDownloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
         public const string FfmpegRepoUrl = "https://github.com/yt-dlp/FFmpeg-Builds";
         public const string FfmpegDownloadUrl = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl-shared.zip";
+        public const string RcloneRepoUrl = "https://github.com/rclone/rclone";
+        public const string RcloneDownloadUrl = "https://downloads.rclone.org/rclone-current-windows-amd64.zip";
+
+        public static string RcloneConfigPath
+        {
+            get { return Path.Combine(AppDataDir, "rclone.conf"); }
+        }
 
         public static string AppDataDir
         {
@@ -364,6 +381,147 @@ namespace YtDlpSimple
         public static string GetYtDlpPath() { return ResolveToolPath("yt-dlp.exe"); }
         public static string GetFfmpegPath() { return ResolveToolPath("ffmpeg.exe"); }
         public static string GetFfprobePath() { return ResolveToolPath("ffprobe.exe"); }
+        public static string GetRclonePath() { return ResolveToolPath("rclone.exe"); }
+
+        public static bool IsRcloneDriveConnected()
+        {
+            try
+            {
+                if (!File.Exists(RcloneConfigPath)) return false;
+                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
+                return txt.IndexOf("[gdrive]", StringComparison.OrdinalIgnoreCase) >= 0
+                    && txt.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch { return false; }
+        }
+
+        public static void DisconnectRcloneDrive()
+        {
+            try { if (File.Exists(RcloneConfigPath)) File.Delete(RcloneConfigPath); } catch { }
+        }
+
+        public static bool ParseGoogleDriveLink(string input, out string id, out bool isFile)
+        {
+            id = "";
+            isFile = false;
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string s = input.Trim();
+
+            Match mFolder = Regex.Match(s, @"drive\.google\.com/(?:drive/(?:u/\d+/|mobile/)?folders/)([A-Za-z0-9_-]{10,})", RegexOptions.IgnoreCase);
+            if (mFolder.Success)
+            {
+                id = mFolder.Groups[1].Value;
+                isFile = false;
+                return true;
+            }
+
+            Match mFile = Regex.Match(s, @"drive\.google\.com/file/d/([A-Za-z0-9_-]{10,})", RegexOptions.IgnoreCase);
+            if (mFile.Success)
+            {
+                id = mFile.Groups[1].Value;
+                isFile = true;
+                return true;
+            }
+
+            Match mQuery = Regex.Match(s, @"[?&]id=([A-Za-z0-9_-]{10,})", RegexOptions.IgnoreCase);
+            if (mQuery.Success)
+            {
+                id = mQuery.Groups[1].Value;
+                isFile = (s.IndexOf("/uc", StringComparison.OrdinalIgnoreCase) >= 0);
+                return true;
+            }
+
+            if (Regex.IsMatch(s, @"^[A-Za-z0-9_-]{15,80}$"))
+            {
+                id = s;
+                isFile = false;
+                return true;
+            }
+
+            return false;
+        }
+
+        public static string BuildRcloneConnectArgs()
+        {
+            return "config create gdrive drive scope drive.readonly --config " + QuoteArg(RcloneConfigPath);
+        }
+
+        public static string BuildRcloneSizeArgs(string folderId)
+        {
+            return "size --json --fast-list --config " + QuoteArg(RcloneConfigPath)
+                + " --drive-root-folder-id=" + QuoteArg(folderId) + " gdrive:";
+        }
+
+        public static string BuildRcloneCopyArgs(RcloneJobOptions o)
+        {
+            List<string> args = new List<string>();
+            int transfers = o.Transfers > 0 ? o.Transfers : 4;
+            int checkers = Math.Max(8, transfers * 2);
+
+            if (o.IsSingleFile)
+            {
+                args.Add("backend copyid");
+                args.Add("--config");
+                args.Add(QuoteArg(RcloneConfigPath));
+                args.Add("--stats=1s");
+                args.Add("--stats-one-line");
+                args.Add("--stats-log-level=NOTICE");
+                args.Add("--drive-acknowledge-abuse");
+                if (!string.IsNullOrWhiteSpace(o.BwLimit))
+                {
+                    args.Add("--bwlimit");
+                    args.Add(QuoteArg(o.BwLimit.Trim()));
+                }
+                args.Add("gdrive:");
+                args.Add(QuoteArg(o.DriveId));
+                string destDir = o.DestinationFolder.TrimEnd('\\', '/') + "/";
+                args.Add(QuoteArg(destDir));
+                return string.Join(" ", args.ToArray());
+            }
+
+            args.Add("copy");
+            args.Add("--config");
+            args.Add(QuoteArg(RcloneConfigPath));
+            args.Add("--drive-root-folder-id=" + QuoteArg(o.DriveId));
+            args.Add("--transfers=" + transfers);
+            args.Add("--checkers=" + checkers);
+            args.Add("--fast-list");
+            args.Add("--stats=1s");
+            args.Add("--stats-one-line");
+            args.Add("--stats-log-level=NOTICE");
+            args.Add("--drive-acknowledge-abuse");
+            if (!string.IsNullOrWhiteSpace(o.BwLimit))
+            {
+                args.Add("--bwlimit");
+                args.Add(QuoteArg(o.BwLimit.Trim()));
+            }
+            args.Add("gdrive:");
+            args.Add(QuoteArg(o.DestinationFolder));
+            return string.Join(" ", args.ToArray());
+        }
+
+        public static long GetAvailableDiskSpace(string folderPath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(folderPath)) return -1;
+                string root = Path.GetPathRoot(Path.GetFullPath(folderPath.Trim()));
+                if (string.IsNullOrEmpty(root)) return -1;
+                DriveInfo di = new DriveInfo(root);
+                return di.IsReady ? di.AvailableFreeSpace : -1;
+            }
+            catch { return -1; }
+        }
+
+        public static string FormatBytesReadable(long bytes)
+        {
+            if (bytes < 0) return "—";
+            if (bytes < 1024L) return bytes + " B";
+            if (bytes < 1048576L) return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB", bytes / 1024.0);
+            if (bytes < 1073741824L) return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", bytes / 1048576.0);
+            if (bytes < 1099511627776L) return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB", bytes / 1073741824.0);
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.00} TB", bytes / 1099511627776.0);
+        }
 
         public static string GetLocalFfmpegDirIfNeeded()
         {
@@ -870,6 +1028,11 @@ namespace YtDlpSimple
         }
 
         public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, string targetDir)
+            : this(missingYtDlp, missingFfmpeg, false, targetDir)
+        {
+        }
+
+        public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, string targetDir)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             SuspendLayout();
@@ -894,6 +1057,8 @@ namespace YtDlpSimple
             int margin = 24;
             int contentW = 472;
             int fullW = contentW + (margin * 2);
+            bool onlyRclone = missingRclone && !missingYtDlp && !missingFfmpeg;
+            string headerTitle = onlyRclone ? "MOTOR RCLONE NECESSÁRIO" : "COMPONENTES NECESSÁRIOS";
 
             GlassPanel topBar = new GlassPanel();
             topBar.Location = new Point(0, 0);
@@ -912,8 +1077,8 @@ namespace YtDlpSimple
                 using (Font f = BrandAssets.CreateDisplayFont(11f))
                 using (SolidBrush br = new SolidBrush(BrandTheme.Foreground))
                 {
-                    SizeF sz = g.MeasureString("MOTOR YT-DLP NECESSÁRIO", f);
-                    g.DrawString("MOTOR YT-DLP NECESSÁRIO", f, br, margin + 30f, cy - sz.Height / 2f + 1f);
+                    SizeF sz = g.MeasureString(headerTitle, f);
+                    g.DrawString(headerTitle, f, br, margin + 30f, cy - sz.Height / 2f + 1f);
                 }
                 using (Pen div = new Pen(BrandTheme.BorderSubtle, 1f))
                 {
@@ -925,15 +1090,17 @@ namespace YtDlpSimple
             int y = 72;
 
             Label lblIntro = new Label();
-            lblIntro.Text = "Este aplicativo é apenas uma interface gráfica. O motor responsável pelos downloads por trás dele é o projeto open-source yt-dlp, com apoio do FFmpeg para juntar vídeo+áudio e converter formatos.";
+            lblIntro.Text = onlyRclone
+                ? "Para copiar pastas grandes do Google Drive com retomada automática e estimativa de tamanho, este aplicativo usa o motor open-source rclone."
+                : "Este aplicativo é apenas uma interface gráfica. Os motores responsáveis pelos downloads, conversões e Google Drive são projetos open-source oficiais.";
             lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
             lblIntro.ForeColor = BrandTheme.Foreground;
             lblIntro.BackColor = Color.Transparent;
             lblIntro.Location = new Point(margin, y);
-            lblIntro.Size = new Size(contentW, 58);
+            lblIntro.Size = new Size(contentW, 54);
             Controls.Add(lblIntro);
 
-            y += 66;
+            y += 62;
 
             GlassPanel card = new GlassPanel();
             card.DrawGlassCard = true;
@@ -978,6 +1145,19 @@ namespace YtDlpSimple
                 cyCard += 22;
             }
 
+            if (missingRclone)
+            {
+                Label l3 = new Label();
+                l3.Text = "• rclone.exe (~20 MB) — cópia rápida e retomável do Google Drive";
+                l3.Font = BrandAssets.CreateBodyFont(8.8f, FontStyle.Regular);
+                l3.ForeColor = BrandTheme.Foreground;
+                l3.BackColor = Color.Transparent;
+                l3.AutoSize = true;
+                l3.Location = new Point(14, cyCard);
+                card.Controls.Add(l3);
+                cyCard += 22;
+            }
+
             cyCard += 4;
             Label lblDest = new Label();
             lblDest.Text = "Salvo apenas em: " + targetDir + "\nNada é instalado no Windows nem alterado no sistema.";
@@ -1004,20 +1184,23 @@ namespace YtDlpSimple
             Controls.Add(lblLinksTitle);
             y += 20;
 
-            Controls.Add(CreateGithubLink("yt-dlp  →  " + ToolManager.YtDlpRepoUrl, ToolManager.YtDlpRepoUrl, margin, y));
-            y += 22;
-
+            if (missingYtDlp)
+            {
+                Controls.Add(CreateGithubLink("yt-dlp  →  " + ToolManager.YtDlpRepoUrl, ToolManager.YtDlpRepoUrl, margin, y));
+                y += 22;
+            }
             if (missingFfmpeg)
             {
                 Controls.Add(CreateGithubLink("FFmpeg  →  " + ToolManager.FfmpegRepoUrl, ToolManager.FfmpegRepoUrl, margin, y));
-                y += 24;
+                y += 22;
             }
-            else
+            if (missingRclone)
             {
-                y += 6;
+                Controls.Add(CreateGithubLink("rclone  →  " + ToolManager.RcloneRepoUrl, ToolManager.RcloneRepoUrl, margin, y));
+                y += 22;
             }
 
-            y += 10;
+            y += 12;
 
             int gap = 10;
             int cancelW = 132;

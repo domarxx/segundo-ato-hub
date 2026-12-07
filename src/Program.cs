@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato YTDLP Simple")]
 [assembly: AssemblyDescription("Interface grafica minimalista Segundo Ato para yt-dlp e FFmpeg")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("2.7.3.0")]
-[assembly: AssemblyFileVersion("2.7.3.0")]
+[assembly: AssemblyVersion("2.8.0.0")]
+[assembly: AssemblyFileVersion("2.8.0.0")]
 
 namespace YtDlpSimple
 {
@@ -86,7 +86,7 @@ namespace YtDlpSimple
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWCP_ROUND = 2;
 
-        private enum ActiveTab { Download, Convert }
+        private enum ActiveTab { Download, Convert, Drive }
 
         private Bitmap _backdropBitmap;
         private ToolTip _tip;
@@ -170,6 +170,27 @@ namespace YtDlpSimple
         private PillButton _btnConvert;
         private IconButton _btnOpenConvFolder;
 
+        // Drive tab controls (rclone — giant Google Drive folders & files)
+        private GlassPanel _panelDrive;
+        private CrispLabel _lblDriveAccountStatus;
+        private ChipButton _btnDriveConnect;
+        private IconButton _btnDriveDisconnect;
+        private StyledTextBox _txtDriveUrl;
+        private IconButton _btnDrivePaste;
+        private IconButton _btnDriveEstimate;
+        private CrispLabel _lblDriveError;
+        private CrispLabel _lblDriveEstimate;
+        private StyledTextBox _txtDriveFolder;
+        private IconButton _btnBrowseDriveFolder;
+        private ChipButton _chipDriveT2;
+        private ChipButton _chipDriveT4;
+        private ChipButton _chipDriveT8;
+        private ChipButton _chipDriveT12;
+        private int _driveTransfers = 4;
+        private StyledTextBox _txtDriveBwLimit;
+        private PillButton _btnDriveDownload;
+        private IconButton _btnOpenDriveFolder;
+
         // Shared footer
         private CleanProgressBar _progressBar;
         private CrispLabel _lblStatus;
@@ -195,6 +216,7 @@ namespace YtDlpSimple
         private readonly string _configPath;
         private float _dpiScale = 1f;
         private static readonly Regex ProgressRegex = new Regex(@"\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(.+)", RegexOptions.Compiled);
+        private static readonly Regex RcloneStatsRegex = new Regex(@"(\d+(?:\.\d+)?\s*[KMGT]?i?B\s*/\s*\d+(?:\.\d+)?\s*[KMGT]?i?B),\s*(\d+)%,\s*([^,\r\n]+)(?:,\s*(ETA\s*[^\r\n]+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public MainForm()
         {
@@ -312,12 +334,13 @@ namespace YtDlpSimple
 
             // CRM Elastic Segmented Control (exact replica of CrmElasticSegmented.tsx)
             int navY = S(64);
-            _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Converter" });
+            _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Converter", "Drive" });
             _segmentedTabs.Location = new Point(margin, navY);
-            _segmentedTabs.Size = new Size(S(246), S(35));
+            _segmentedTabs.Size = new Size(S(348), S(35));
             _segmentedTabs.SelectedIndexChanged += delegate
             {
-                ActiveTab next = (_segmentedTabs.SelectedIndex == 0) ? ActiveTab.Download : ActiveTab.Convert;
+                ActiveTab next = (_segmentedTabs.SelectedIndex == 0) ? ActiveTab.Download
+                    : (_segmentedTabs.SelectedIndex == 1 ? ActiveTab.Convert : ActiveTab.Drive);
                 if (next != _activeTab) ApplyTabVisibility(next);
             };
             Controls.Add(_segmentedTabs);
@@ -351,9 +374,10 @@ namespace YtDlpSimple
             _mainCard.Width = cardW;
             Controls.Add(_mainCard);
 
-            // Build both tab containers inside _mainCard
+            // Build tab containers inside _mainCard
             BuildDownloadTab(cardPad, contentW, gap, _tip);
             BuildConvertTab(cardPad, contentW, gap, _tip);
+            BuildDriveTab(cardPad, contentW, gap, _tip);
 
             // Shared Footer
             _progressBar = new CleanProgressBar();
@@ -368,7 +392,7 @@ namespace YtDlpSimple
             _tip.SetToolTip(_btnToggleLog, "Mostrar / ocultar log de detalhes");
 
             _lblStatus = new CrispLabel();
-            _lblStatus.Text = "Pronto para baixar ou converter.";
+            _lblStatus.Text = "Pronto para baixar, converter ou copiar do Drive.";
             _lblStatus.Font = BrandAssets.CreateBodyFont(8.6f, FontStyle.Regular);
             _lblStatus.ForeColor = BrandTheme.MutedForeground;
             _lblStatus.Size = new Size(cardW - _btnToggleLog.Width - S(8), S(24));
@@ -1026,6 +1050,249 @@ namespace YtDlpSimple
             _mainCard.Controls.Add(_panelConvert);
         }
 
+        private void BuildDriveTab(int cardPad, int contentW, int gap, ToolTip tip)
+        {
+            _panelDrive = new GlassPanel();
+            _panelDrive.Location = new Point(cardPad, cardPad);
+            _panelDrive.Width = contentW;
+            _panelDrive.Visible = false;
+
+            int y = 0;
+            int iconBtnW = S(34);
+
+            // Row 0: Google Drive Account bar (1-click read-only OAuth — works for both public & private folders)
+            _panelDrive.Controls.Add(CreateSectionLabel("CONTA GOOGLE DRIVE (RCLONE · SOMENTE LEITURA)", 0, y, contentW));
+            y += S(20);
+
+            int connW = S(132);
+            _btnDriveDisconnect = new IconButton(IconKind.Trash, "Desconectar conta Google");
+            _btnDriveDisconnect.Size = new Size(iconBtnW, S(32));
+            _btnDriveDisconnect.Location = new Point(contentW - iconBtnW, y);
+            _btnDriveDisconnect.Click += delegate
+            {
+                if (_isBusy) return;
+                ToolManager.DisconnectRcloneDrive();
+                UpdateDriveAccountUi();
+                SetStatus("Conta Google Drive desconectada deste PC.", false);
+            };
+            _panelDrive.Controls.Add(_btnDriveDisconnect);
+            tip.SetToolTip(_btnDriveDisconnect, "Desconectar e remover token salvo do Google Drive");
+
+            _btnDriveConnect = new ChipButton("Conectar Google");
+            _btnDriveConnect.Size = new Size(connW, S(32));
+            _btnDriveConnect.Location = new Point(_btnDriveDisconnect.Left - connW - gap, y);
+            _btnDriveConnect.Click += delegate { ConnectGoogleDrive(null); };
+            _panelDrive.Controls.Add(_btnDriveConnect);
+            tip.SetToolTip(_btnDriveConnect, "Autorizar acesso somente-leitura via navegador (necessário 1x para pastas públicas e privadas)");
+
+            _lblDriveAccountStatus = new CrispLabel();
+            _lblDriveAccountStatus.Font = BrandAssets.CreateBodyFont(8.4f, FontStyle.Regular);
+            _lblDriveAccountStatus.Location = new Point(0, y + S(4));
+            _lblDriveAccountStatus.Size = new Size(_btnDriveConnect.Left - gap, S(24));
+            _panelDrive.Controls.Add(_lblDriveAccountStatus);
+            y += S(44);
+
+            // Row 1: Google Drive folder/file link + Paste + Estimate folder weight
+            _panelDrive.Controls.Add(CreateSectionLabel("LINK DA PASTA OU ARQUIVO DO GOOGLE DRIVE", 0, y, contentW));
+            y += S(20);
+
+            int urlW = contentW - (iconBtnW * 2) - (gap * 2);
+            _txtDriveUrl = new StyledTextBox(false);
+            _txtDriveUrl.Placeholder = "Cole o link da pasta (drive.google.com/drive/folders/...) ou arquivo";
+            _txtDriveUrl.Location = new Point(0, y);
+            _txtDriveUrl.Size = new Size(urlW, S(34));
+            _txtDriveUrl.Inner.TextChanged += delegate
+            {
+                ClearDriveError();
+                if (_lblDriveEstimate != null && _lblDriveEstimate.Visible)
+                {
+                    _lblDriveEstimate.Visible = false;
+                }
+            };
+            _txtDriveUrl.Inner.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    if (!_isBusy) StartDriveDownload();
+                }
+            };
+            _panelDrive.Controls.Add(_txtDriveUrl);
+
+            _btnDrivePaste = new IconButton(IconKind.Paste, "Colar link do Google Drive");
+            _btnDrivePaste.Location = new Point(_txtDriveUrl.Right + gap, y);
+            _btnDrivePaste.Size = new Size(iconBtnW, S(34));
+            _btnDrivePaste.Click += delegate
+            {
+                try
+                {
+                    if (!Clipboard.ContainsText()) return;
+                    _txtDriveUrl.Text = Clipboard.GetText().Trim();
+                    _txtDriveUrl.Inner.SelectionStart = _txtDriveUrl.Text.Length;
+                }
+                catch { }
+            };
+            _panelDrive.Controls.Add(_btnDrivePaste);
+            tip.SetToolTip(_btnDrivePaste, "Colar link do Google Drive");
+
+            _btnDriveEstimate = new IconButton(IconKind.Estimate, "Calcular peso da pasta antes de baixar");
+            _btnDriveEstimate.Location = new Point(_btnDrivePaste.Right + gap, y);
+            _btnDriveEstimate.Size = new Size(iconBtnW, S(34));
+            _btnDriveEstimate.Click += delegate { EstimateDriveFolderSize(); };
+            _panelDrive.Controls.Add(_btnDriveEstimate);
+            tip.SetToolTip(_btnDriveEstimate, "Calcular peso total, nº de arquivos e conferir espaço livre no disco (sem baixar)");
+
+            _lblDriveError = new CrispLabel();
+            _lblDriveError.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
+            _lblDriveError.ForeColor = BrandTheme.ErrorText;
+            _lblDriveError.Location = new Point(0, y + S(37));
+            _lblDriveError.Size = new Size(contentW, S(18));
+            _lblDriveError.Visible = false;
+            _panelDrive.Controls.Add(_lblDriveError);
+
+            _lblDriveEstimate = new CrispLabel();
+            _lblDriveEstimate.Font = BrandAssets.CreateBodyFont(8.3f, FontStyle.Bold);
+            _lblDriveEstimate.ForeColor = BrandTheme.Success;
+            _lblDriveEstimate.Location = new Point(0, y + S(37));
+            _lblDriveEstimate.Size = new Size(contentW, S(18));
+            _lblDriveEstimate.Visible = false;
+            _panelDrive.Controls.Add(_lblDriveEstimate);
+            y += S(64);
+
+            // Row 2: Destination Folder
+            _panelDrive.Controls.Add(CreateSectionLabel("PASTA DE DESTINO (RETOMA AUTOMATICAMENTE SE INTERROMPIDO)", 0, y, contentW));
+            y += S(20);
+
+            _txtDriveFolder = new StyledTextBox(false);
+            _txtDriveFolder.Location = new Point(0, y);
+            _txtDriveFolder.Size = new Size(contentW - iconBtnW - gap, S(34));
+            _panelDrive.Controls.Add(_txtDriveFolder);
+
+            _btnBrowseDriveFolder = new IconButton(IconKind.FolderPick, "Escolher pasta de destino");
+            _btnBrowseDriveFolder.Location = new Point(_txtDriveFolder.Right + gap, y);
+            _btnBrowseDriveFolder.Size = new Size(iconBtnW, S(34));
+            _btnBrowseDriveFolder.Click += delegate
+            {
+                string chosen = NativeFolderDialog.SelectFolder(Handle, _txtDriveFolder.Text.Trim());
+                if (!string.IsNullOrEmpty(chosen))
+                {
+                    _txtDriveFolder.Text = chosen;
+                    SaveConfig();
+                }
+            };
+            _panelDrive.Controls.Add(_btnBrowseDriveFolder);
+            tip.SetToolTip(_btnBrowseDriveFolder, "Escolher pasta local onde os arquivos do Drive serão copiados");
+            y += S(48);
+
+            // Row 3: Parallel transfers chips + optional speed limit
+            int chipGap = S(6);
+            int bwW = S(150);
+            _panelDrive.Controls.Add(CreateSectionLabel("CONEXÕES SIMULTÂNEAS", 0, y, S(280)));
+            _panelDrive.Controls.Add(CreateSectionLabel("LIMITE DE VELOCIDADE", contentW - bwW, y, bwW));
+            y += S(20);
+
+            int tx = 0;
+            _chipDriveT2 = CreateDriveTransferChip("2x", 2, tx, y, S(54), tip, "2 arquivos em paralelo (conexão lenta)"); tx += S(54) + chipGap;
+            _chipDriveT4 = CreateDriveTransferChip("4x", 4, tx, y, S(54), tip, "4 arquivos em paralelo (padrão equilibrado)"); tx += S(54) + chipGap;
+            _chipDriveT8 = CreateDriveTransferChip("8x", 8, tx, y, S(54), tip, "8 arquivos em paralelo (internet rápida)"); tx += S(54) + chipGap;
+            _chipDriveT12 = CreateDriveTransferChip("12x", 12, tx, y, S(58), tip, "12 arquivos em paralelo (muitos arquivos pequenos)");
+            _chipDriveT4.IsActive = true;
+
+            _txtDriveBwLimit = new StyledTextBox(false);
+            _txtDriveBwLimit.Placeholder = "ex: 20M (opcional)";
+            _txtDriveBwLimit.Location = new Point(contentW - bwW, y);
+            _txtDriveBwLimit.Size = new Size(bwW, S(32));
+            _panelDrive.Controls.Add(_txtDriveBwLimit);
+            y += S(48);
+
+            // Row 4: Primary CTA + Open folder
+            int btnOpenW = S(42);
+            _btnDriveDownload = new PillButton();
+            _btnDriveDownload.Text = "COPIAR DO GOOGLE DRIVE";
+            _btnDriveDownload.ButtonStyle = PillButtonStyle.Accent;
+            _btnDriveDownload.UseDisplayFont = true;
+            _btnDriveDownload.Location = new Point(0, y);
+            _btnDriveDownload.Size = new Size(contentW - btnOpenW - gap, S(42));
+            _btnDriveDownload.Click += delegate
+            {
+                if (_isRunningAction) CancelActiveProcess();
+                else StartDriveDownload();
+            };
+            _panelDrive.Controls.Add(_btnDriveDownload);
+
+            _btnOpenDriveFolder = new IconButton(IconKind.FolderOpen, "Abrir pasta de destino");
+            _btnOpenDriveFolder.Location = new Point(_btnDriveDownload.Right + gap, y);
+            _btnOpenDriveFolder.Size = new Size(btnOpenW, S(42));
+            _btnOpenDriveFolder.Click += delegate { OpenExplorerDir(_txtDriveFolder.Text.Trim()); };
+            _panelDrive.Controls.Add(_btnOpenDriveFolder);
+            tip.SetToolTip(_btnOpenDriveFolder, "Abrir pasta de destino no Explorer");
+
+            _panelDrive.Height = y + S(44);
+            _mainCard.Controls.Add(_panelDrive);
+
+            UpdateDriveAccountUi();
+        }
+
+        private ChipButton CreateDriveTransferChip(string label, int transfers, int x, int y, int width, ToolTip tip, string tooltipText)
+        {
+            ChipButton chip = new ChipButton(label);
+            chip.Location = new Point(x, y);
+            chip.Size = new Size(width, S(32));
+            chip.Click += delegate { SelectDriveTransfers(transfers); };
+            _panelDrive.Controls.Add(chip);
+            tip.SetToolTip(chip, tooltipText);
+            return chip;
+        }
+
+        private void SelectDriveTransfers(int transfers)
+        {
+            _driveTransfers = transfers;
+            _chipDriveT2.IsActive = (transfers == 2);
+            _chipDriveT4.IsActive = (transfers == 4);
+            _chipDriveT8.IsActive = (transfers == 8);
+            _chipDriveT12.IsActive = (transfers == 12);
+        }
+
+        private void UpdateDriveAccountUi()
+        {
+            if (_lblDriveAccountStatus == null) return;
+            bool connected = ToolManager.IsRcloneDriveConnected();
+            if (connected)
+            {
+                _lblDriveAccountStatus.Text = "● Conta Google conectada (público e privado liberados)";
+                _lblDriveAccountStatus.ForeColor = BrandTheme.Success;
+                _btnDriveConnect.Text = "Trocar conta";
+                _btnDriveConnect.IsActive = false;
+                _btnDriveDisconnect.Visible = true;
+                _btnDriveConnect.Left = _btnDriveDisconnect.Left - _btnDriveConnect.Width - S(8);
+            }
+            else
+            {
+                _lblDriveAccountStatus.Text = "○ Conecte uma conta Google (1x) para copiar pastas";
+                _lblDriveAccountStatus.ForeColor = BrandTheme.MutedForeground;
+                _btnDriveConnect.Text = "Conectar Google";
+                _btnDriveConnect.IsActive = true;
+                _btnDriveDisconnect.Visible = false;
+                _btnDriveConnect.Left = _panelDrive.Width - _btnDriveConnect.Width;
+            }
+            _lblDriveAccountStatus.Width = Math.Max(S(120), _btnDriveConnect.Left - S(8));
+        }
+
+        private void ShowDriveError(string msg)
+        {
+            _txtDriveUrl.HasError = true;
+            _lblDriveEstimate.Visible = false;
+            _lblDriveError.Text = msg;
+            _lblDriveError.Visible = true;
+            _txtDriveUrl.Inner.Focus();
+        }
+
+        private void ClearDriveError()
+        {
+            _txtDriveUrl.HasError = false;
+            if (_lblDriveError != null) _lblDriveError.Visible = false;
+        }
+
         private ChipButton CreateQualityChip(string label, string key, int x, int y, int width, ToolTip tip, string tooltipText)
         {
             ChipButton chip = new ChipButton(label);
@@ -1104,7 +1371,7 @@ namespace YtDlpSimple
         private void SwitchTab(ActiveTab tab)
         {
             if (_isBusy) return;
-            _segmentedTabs.SelectedIndex = (tab == ActiveTab.Download) ? 0 : 1;
+            _segmentedTabs.SelectedIndex = (tab == ActiveTab.Download) ? 0 : (tab == ActiveTab.Convert ? 1 : 2);
             ApplyTabVisibility(tab);
         }
 
@@ -1115,6 +1382,8 @@ namespace YtDlpSimple
             _activeTab = tab;
             _panelDownload.Visible = (tab == ActiveTab.Download);
             _panelConvert.Visible = (tab == ActiveTab.Convert);
+            _panelDrive.Visible = (tab == ActiveTab.Drive);
+            if (tab == ActiveTab.Drive) UpdateDriveAccountUi();
             ReflowLayout();
             ResumeLayout(false);
         }
@@ -1203,7 +1472,8 @@ namespace YtDlpSimple
             _panelDownload.Height = dy;
 
             // Size main CRM Glass Card tightly around active tab
-            GlassPanel activePanel = (_activeTab == ActiveTab.Download) ? _panelDownload : _panelConvert;
+            GlassPanel activePanel = (_activeTab == ActiveTab.Download) ? _panelDownload
+                : (_activeTab == ActiveTab.Convert ? _panelConvert : _panelDrive);
             _mainCard.Height = activePanel.Height + (cardPad * 2);
 
             // Position Shared Footer below main CRM card
@@ -1510,6 +1780,7 @@ namespace YtDlpSimple
             string defaultDownloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             _txtFolder.Text = defaultDownloads;
             _customConvFolder = defaultDownloads;
+            _txtDriveFolder.Text = defaultDownloads;
 
             try
             {
@@ -1529,6 +1800,10 @@ namespace YtDlpSimple
                         else if (key == "conv_folder" && !string.IsNullOrEmpty(val))
                         {
                             _customConvFolder = val;
+                        }
+                        else if (key == "drive_folder" && !string.IsNullOrEmpty(val))
+                        {
+                            _txtDriveFolder.Text = val;
                         }
                         else if (key == "format")
                         {
@@ -1561,6 +1836,7 @@ namespace YtDlpSimple
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("folder=" + _txtFolder.Text.Trim());
                 sb.AppendLine("conv_folder=" + _customConvFolder);
+                sb.AppendLine("drive_folder=" + _txtDriveFolder.Text.Trim());
                 sb.AppendLine("format=" + fmtKey);
                 File.WriteAllText(_configPath, sb.ToString(), Encoding.UTF8);
             }
@@ -1723,29 +1999,40 @@ namespace YtDlpSimple
 
         private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, Action onReadyAfterInstall)
         {
+            return EnsureToolsReadyOrPrompt(needYtDlp, needFfmpeg, false, onReadyAfterInstall);
+        }
+
+        private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, bool needRclone, Action onReadyAfterInstall)
+        {
             bool missingYt = needYtDlp && string.IsNullOrEmpty(ToolManager.GetYtDlpPath());
             bool missingFf = needFfmpeg && string.IsNullOrEmpty(ToolManager.GetFfmpegPath());
-            if (!missingYt && !missingFf) return true;
-            PromptAndInstallMissingTools(missingYt, missingFf, onReadyAfterInstall);
+            bool missingRc = needRclone && string.IsNullOrEmpty(ToolManager.GetRclonePath());
+            if (!missingYt && !missingFf && !missingRc) return true;
+            PromptAndInstallMissingTools(missingYt, missingFf, missingRc, onReadyAfterInstall);
             return false;
         }
 
         private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, Action onSuccess)
         {
+            PromptAndInstallMissingTools(missingYtDlp, missingFfmpeg, false, onSuccess);
+        }
+
+        private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, Action onSuccess)
+        {
             if (_isBusy) return;
-            using (DependencyPromptForm dlg = new DependencyPromptForm(missingYtDlp, missingFfmpeg, ToolManager.LocalBinDir))
+            using (DependencyPromptForm dlg = new DependencyPromptForm(missingYtDlp, missingFfmpeg, missingRclone, ToolManager.LocalBinDir))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK)
                 {
                     _header.SetBadge("PENDENTE", BrandTheme.Accent);
-                    SetStatus("Instalação cancelada. Os componentes são necessários para baixar/converter.", true);
+                    SetStatus("Instalação cancelada. Os componentes são necessários para continuar.", true);
                     return;
                 }
             }
-            StartDependenciesInstall(missingYtDlp, missingFfmpeg, onSuccess);
+            StartDependenciesInstall(missingYtDlp, missingFfmpeg, missingRclone, onSuccess);
         }
 
-        private void StartDependenciesInstall(bool needYtDlp, bool needFfmpeg, Action onSuccess)
+        private void StartDependenciesInstall(bool needYtDlp, bool needFfmpeg, bool needRclone, Action onSuccess)
         {
             _isBusy = true;
             _isRunningAction = true;
@@ -1801,6 +2088,29 @@ namespace YtDlpSimple
                                 SetStatus("Extraindo FFmpeg...", false);
                             });
                             ExtractFfmpegBinaries(tmpZip, ToolManager.LocalBinDir);
+                            try { File.Delete(tmpZip); } catch { }
+                        }
+                        else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+
+                    if (needRclone && !_cancelRequested)
+                    {
+                        string tmpZip = Path.Combine(ToolManager.LocalBinDir, "rclone.zip.part");
+                        RunOnUi(delegate
+                        {
+                            AppendLog("> Baixando rclone de " + ToolManager.RcloneDownloadUrl);
+                            SetStatus("Baixando rclone oficial...", false);
+                        });
+                        DownloadFileWithProgress(ToolManager.RcloneDownloadUrl, tmpZip, "Baixando rclone");
+                        if (!_cancelRequested)
+                        {
+                            RunOnUi(delegate
+                            {
+                                _progressBar.Indeterminate = true;
+                                _header.SetBadge("EXTRAINDO", BrandTheme.Accent);
+                                SetStatus("Extraindo rclone...", false);
+                            });
+                            ExtractRcloneBinary(tmpZip, ToolManager.LocalBinDir);
                             try { File.Delete(tmpZip); } catch { }
                         }
                         else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
@@ -1903,6 +2213,337 @@ namespace YtDlpSimple
                     entry.ExtractToFile(Path.Combine(destDir, entry.Name), true);
                 }
             }
+        }
+
+        private static void ExtractRcloneBinary(string zipPath, string destDir)
+        {
+            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    if (entry.Name.Equals("rclone.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.ExtractToFile(Path.Combine(destDir, "rclone.exe"), true);
+                        return;
+                    }
+                }
+            }
+            throw new Exception("rclone.exe não encontrado no arquivo baixado.");
+        }
+
+        private void ConnectGoogleDrive(Action onConnected)
+        {
+            if (_isBusy) return;
+            if (!EnsureToolsReadyOrPrompt(false, false, true, delegate { ConnectGoogleDrive(onConnected); })) return;
+
+            string rcloneExe = ToolManager.GetRclonePath();
+            if (!Directory.Exists(ToolManager.AppDataDir)) Directory.CreateDirectory(ToolManager.AppDataDir);
+            string args = ToolManager.BuildRcloneConnectArgs();
+
+            _isBusy = true;
+            _isRunningAction = true;
+            _cancelRequested = false;
+            _txtLog.Clear();
+            SetControlsBusy(true, true);
+            _header.Spinning = true;
+            _header.SetBadge("CONECTANDO", BrandTheme.Accent);
+            _progressBar.FillColor = BrandTheme.Accent;
+            _progressBar.Value = 0;
+            _progressBar.Indeterminate = true;
+            SetStatus("Abrindo navegador para autorizar Google Drive (somente leitura)...", false);
+            AppendLog("> rclone " + args);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int exitCode = -1;
+                string lastErr = "";
+                try
+                {
+                    exitCode = RunToolProcess(rcloneExe, args,
+                        delegate(string line) { RunOnUi(delegate { AppendLog(line); }); },
+                        delegate(string line)
+                        {
+                            if (!string.IsNullOrWhiteSpace(line)) lastErr = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        });
+                }
+                catch (Exception ex) { lastErr = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    _isBusy = false;
+                    _isRunningAction = false;
+                    _header.Spinning = false;
+                    _progressBar.Indeterminate = false;
+                    SetControlsBusy(false, false);
+                    UpdateDriveAccountUi();
+
+                    if (_cancelRequested)
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
+                        SetStatus("Autorização Google Drive cancelada.", false);
+                    }
+                    else if (exitCode == 0 && ToolManager.IsRcloneDriveConnected())
+                    {
+                        _progressBar.Value = 100;
+                        _header.SetBadge("CONECTADO", BrandTheme.Success);
+                        SetStatus("Conta Google Drive conectada com sucesso!", false);
+                        if (onConnected != null) onConnected();
+                    }
+                    else
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus(string.IsNullOrEmpty(lastErr) ? "Não foi possível conectar ao Google Drive. Clique em >_ para ver o log." : lastErr, true);
+                    }
+                });
+            });
+        }
+
+        private void EstimateDriveFolderSize()
+        {
+            if (_isBusy) return;
+            string driveId;
+            bool isFile;
+            if (!ToolManager.ParseGoogleDriveLink(_txtDriveUrl.Text, out driveId, out isFile))
+            {
+                ShowDriveError("Cole um link válido de pasta ou arquivo do Google Drive.");
+                return;
+            }
+            if (isFile)
+            {
+                ClearDriveError();
+                _lblDriveEstimate.ForeColor = BrandTheme.MutedForeground;
+                _lblDriveEstimate.Text = "Arquivo único do Google Drive detectado · clique em Copiar para baixar.";
+                _lblDriveEstimate.Visible = true;
+                return;
+            }
+
+            if (!EnsureToolsReadyOrPrompt(false, false, true, delegate { EstimateDriveFolderSize(); })) return;
+            if (!ToolManager.IsRcloneDriveConnected())
+            {
+                ConnectGoogleDrive(delegate { EstimateDriveFolderSize(); });
+                return;
+            }
+
+            string rcloneExe = ToolManager.GetRclonePath();
+            string args = ToolManager.BuildRcloneSizeArgs(driveId);
+            string destFolder = _txtDriveFolder.Text.Trim();
+
+            _isBusy = true;
+            _isRunningAction = true;
+            _cancelRequested = false;
+            _txtLog.Clear();
+            SetControlsBusy(true, true);
+            _header.Spinning = true;
+            _header.SetBadge("CALCULANDO", BrandTheme.Accent);
+            _progressBar.FillColor = BrandTheme.Accent;
+            _progressBar.Value = 0;
+            _progressBar.Indeterminate = true;
+            SetStatus("Calculando peso e quantidade de arquivos da pasta no Google Drive...", false);
+            AppendLog("> rclone " + args);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                StringBuilder outSb = new StringBuilder();
+                StringBuilder errSb = new StringBuilder();
+                int exitCode = -1;
+                try
+                {
+                    exitCode = RunToolProcess(rcloneExe, args,
+                        delegate(string line) { outSb.AppendLine(line); },
+                        delegate(string line) { errSb.AppendLine(line); });
+                }
+                catch (Exception ex) { errSb.AppendLine(ex.Message); }
+
+                RunOnUi(delegate
+                {
+                    _isBusy = false;
+                    _isRunningAction = false;
+                    _header.Spinning = false;
+                    _progressBar.Indeterminate = false;
+                    SetControlsBusy(false, false);
+
+                    if (_cancelRequested)
+                    {
+                        _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
+                        SetStatus("Cálculo de tamanho cancelado.", false);
+                        return;
+                    }
+
+                    string stdout = outSb.ToString().Trim();
+                    string stderr = errSb.ToString().Trim();
+                    if (!string.IsNullOrEmpty(stderr)) AppendLog(stderr);
+
+                    if (exitCode != 0 || string.IsNullOrEmpty(stdout))
+                    {
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus("Não foi possível ler a pasta. Verifique se o link está acessível e clique em >_.", true);
+                        return;
+                    }
+
+                    try
+                    {
+                        JavaScriptSerializer ser = new JavaScriptSerializer();
+                        Dictionary<string, object> data = ser.DeserializeObject(stdout) as Dictionary<string, object>;
+                        long count = data != null ? GetDictLong(data, "count") : 0;
+                        long bytes = data != null ? GetDictLong(data, "bytes") : 0;
+                        long freeDisk = ToolManager.GetAvailableDiskSpace(destFolder);
+
+                        string sizeStr = ToolManager.FormatBytesReadable(bytes);
+                        string filesLabel = count == 1 ? "1 arquivo" : string.Format(CultureInfo.InvariantCulture, "{0:N0} arquivos", count);
+
+                        ClearDriveError();
+                        if (freeDisk >= 0 && bytes > freeDisk)
+                        {
+                            _lblDriveEstimate.ForeColor = BrandTheme.ErrorText;
+                            _lblDriveEstimate.Text = string.Format("⚠ {0} · {1} — espaço insuficiente no disco (livre: {2})",
+                                filesLabel, sizeStr, ToolManager.FormatBytesReadable(freeDisk));
+                            _header.SetBadge("ESPAÇO", BrandTheme.Accent);
+                            SetStatus("Atenção: a pasta excede o espaço livre no disco de destino!", true);
+                        }
+                        else
+                        {
+                            string diskPart = freeDisk >= 0 ? ("  ·  Livre no disco: " + ToolManager.FormatBytesReadable(freeDisk)) : "";
+                            _lblDriveEstimate.ForeColor = BrandTheme.Success;
+                            _lblDriveEstimate.Text = string.Format("✓ {0} · {1}{2}", filesLabel, sizeStr, diskPart);
+                            _header.SetBadge("PRONTO", BrandTheme.Success);
+                            SetStatus(string.Format("Estimativa pronta: {0} ({1}).", filesLabel, sizeStr), false);
+                        }
+                        _lblDriveEstimate.Visible = true;
+                        AppendLog("Estimativa: " + _lblDriveEstimate.Text);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendLog("Erro ao ler JSON rclone size: " + ex.Message);
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus("Erro ao interpretar o tamanho da pasta.", true);
+                    }
+                });
+            });
+        }
+
+        private void StartDriveDownload()
+        {
+            if (_isBusy) return;
+            string driveId;
+            bool isFile;
+            if (!ToolManager.ParseGoogleDriveLink(_txtDriveUrl.Text, out driveId, out isFile))
+            {
+                ShowDriveError("Cole um link válido de pasta ou arquivo do Google Drive.");
+                return;
+            }
+
+            string folder = _txtDriveFolder.Text.Trim();
+            if (string.IsNullOrEmpty(folder)) { SetStatus("Escolha uma pasta de destino.", true); return; }
+            try { if (!Directory.Exists(folder)) Directory.CreateDirectory(folder); }
+            catch (Exception ex) { SetStatus("Pasta inválida: " + ex.Message, true); return; }
+
+            if (!EnsureToolsReadyOrPrompt(false, false, true, delegate { StartDriveDownload(); })) return;
+            if (!ToolManager.IsRcloneDriveConnected())
+            {
+                ConnectGoogleDrive(delegate { StartDriveDownload(); });
+                return;
+            }
+
+            SaveConfig();
+
+            RcloneJobOptions job = new RcloneJobOptions();
+            job.DriveId = driveId;
+            job.IsSingleFile = isFile;
+            job.DestinationFolder = folder;
+            job.Transfers = _driveTransfers;
+            job.BwLimit = _txtDriveBwLimit.Text.Trim();
+
+            string rcloneExe = ToolManager.GetRclonePath();
+            string args = ToolManager.BuildRcloneCopyArgs(job);
+
+            _isBusy = true;
+            _isRunningAction = true;
+            _cancelRequested = false;
+            _txtLog.Clear();
+            SetControlsBusy(true, true);
+            _header.Spinning = true;
+            _header.SetBadge("COPIANDO", BrandTheme.Accent);
+            _progressBar.FillColor = BrandTheme.Accent;
+            _progressBar.Value = 0;
+            _progressBar.Indeterminate = true;
+            SetStatus(isFile ? "Copiando arquivo do Google Drive..." : "Listando e copiando pasta do Google Drive...", false);
+            AppendLog("> rclone " + args);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int exitCode = -1;
+                string lastError = "";
+                try
+                {
+                    exitCode = RunToolProcess(rcloneExe, args,
+                        delegate(string line) { HandleRcloneLine(line); },
+                        delegate(string line)
+                        {
+                            if (line.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) >= 0) lastError = line.Trim();
+                            HandleRcloneLine(line);
+                        });
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex.Message;
+                    RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                }
+
+                RunOnUi(delegate
+                {
+                    _isBusy = false;
+                    _isRunningAction = false;
+                    _header.Spinning = false;
+                    _progressBar.Indeterminate = false;
+                    SetControlsBusy(false, false);
+
+                    if (_cancelRequested)
+                    {
+                        _progressBar.Value = 0;
+                        _header.SetBadge("PAUSADO", BrandTheme.MutedForeground);
+                        SetStatus("Cópia interrompida. Clique novamente para retomar de onde parou.", false);
+                    }
+                    else if (exitCode == 0)
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _progressBar.Value = 100;
+                        _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
+                        SetStatus("Cópia do Google Drive concluída com sucesso!", false);
+                    }
+                    else
+                    {
+                        _progressBar.FillColor = BrandTheme.Accent;
+                        _header.SetBadge("ERRO", BrandTheme.Accent);
+                        SetStatus(string.IsNullOrEmpty(lastError) ? "Erro ao copiar do Google Drive. Clique em >_ para ver o log." : lastError, true);
+                    }
+                });
+            });
+        }
+
+        private void HandleRcloneLine(string line)
+        {
+            RunOnUi(delegate
+            {
+                AppendLog(line);
+                Match m = RcloneStatsRegex.Match(line);
+                if (m.Success)
+                {
+                    int pct;
+                    if (int.TryParse(m.Groups[2].Value, out pct))
+                    {
+                        _progressBar.Indeterminate = false;
+                        _progressBar.Value = Math.Min(100, Math.Max(0, pct));
+                        string bytesPart = m.Groups[1].Value.Trim();
+                        string speedPart = m.Groups[3].Value.Trim();
+                        string etaPart = m.Groups[4].Success ? (" · " + m.Groups[4].Value.Trim()) : "";
+                        SetStatus(string.Format("Drive {0}% · {1} · {2}{3}", pct, bytesPart, speedPart, etaPart), false);
+                    }
+                }
+            });
         }
 
         private void RunYtDlpUpdate()
@@ -2549,6 +3190,20 @@ namespace YtDlpSimple
             _txtConvTrimEnd.Enabled = !busy;
             _convTrimSlider.Enabled = !busy;
 
+            // Drive tab
+            _btnDriveConnect.Enabled = !busy;
+            _btnDriveDisconnect.Enabled = !busy;
+            _txtDriveUrl.Enabled = !busy;
+            _btnDrivePaste.Enabled = !busy;
+            _btnDriveEstimate.Enabled = !busy;
+            _txtDriveFolder.Enabled = !busy;
+            _btnBrowseDriveFolder.Enabled = !busy;
+            _chipDriveT2.Enabled = !busy;
+            _chipDriveT4.Enabled = !busy;
+            _chipDriveT8.Enabled = !busy;
+            _chipDriveT12.Enabled = !busy;
+            _txtDriveBwLimit.Enabled = !busy;
+
             if (canCancel)
             {
                 _btnDownload.Enabled = true;
@@ -2557,6 +3212,9 @@ namespace YtDlpSimple
                 _btnConvert.Enabled = true;
                 _btnConvert.Text = "CANCELAR";
                 _btnConvert.ButtonStyle = PillButtonStyle.OutlineDanger;
+                _btnDriveDownload.Enabled = true;
+                _btnDriveDownload.Text = "CANCELAR";
+                _btnDriveDownload.ButtonStyle = PillButtonStyle.OutlineDanger;
             }
             else
             {
@@ -2566,6 +3224,9 @@ namespace YtDlpSimple
                 _btnConvert.Enabled = !busy;
                 _btnConvert.Text = _convInputFiles.Count > 1 ? string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count) : "CONVERTER ARQUIVO";
                 _btnConvert.ButtonStyle = PillButtonStyle.Accent;
+                _btnDriveDownload.Enabled = !busy;
+                _btnDriveDownload.Text = "COPIAR DO GOOGLE DRIVE";
+                _btnDriveDownload.ButtonStyle = PillButtonStyle.Accent;
             }
 
             if (!busy) UpdateConvertControlStates();
