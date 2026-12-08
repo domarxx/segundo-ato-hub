@@ -523,7 +523,10 @@ namespace YtDlpSimple
             _cmbFormat.Items.Add(new FormatPreset("audio_best", "Áudio original (sem converter)", true, "-x --audio-format best", false));
 
             _cmbFormat.Items.Add(new FormatPreset("sep_i", "── IMAGENS / GALERIAS ──", false, "", true));
-            _cmbFormat.Items.Add(new FormatPreset("img_gallery", "Imagens / Galeria (pasta)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_gallery", "Imagens / Galeria (formato original)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_webp", "Imagens / Galeria → WEBP (web leve)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_jpg", "Imagens / Galeria → JPG", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_png", "Imagens / Galeria → PNG", false, "", false));
             _cmbFormat.Items.Add(new FormatPreset("img_cbz", "Galeria / Mangá empacotado (.cbz)", false, "", false));
             _cmbFormat.Items.Add(new FormatPreset("img_zip", "Galeria empacotada (.zip)", false, "", false));
             _cmbFormat.SelectedIndex = 1;
@@ -555,7 +558,7 @@ namespace YtDlpSimple
 
         private static bool IsGalleryPreset(FormatPreset preset)
         {
-            return preset != null && (preset.Key == "img_gallery" || preset.Key == "img_cbz" || preset.Key == "img_zip");
+            return preset != null && preset.Key != null && preset.Key.StartsWith("img_", StringComparison.Ordinal);
         }
 
         private void UpdateDownloadFormatControlStates()
@@ -820,11 +823,14 @@ namespace YtDlpSimple
 
             FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
             bool isGallery = IsGalleryPreset(preset);
+            string galleryConvertKey = (preset != null && (preset.Key == "img_webp" || preset.Key == "img_jpg" || preset.Key == "img_png"))
+                ? ("i_" + preset.Key.Substring(4))
+                : "";
             double dlTargetMb = (isGallery || (preset != null && preset.IsAudio)) ? 0 : ToolManager.ParseTargetSizeMb(_txtDlTargetMb.Text);
 
             if (isGallery)
             {
-                if (!EnsureToolsReadyOrPrompt(false, false, false, true, delegate { StartDownload(); })) return;
+                if (!EnsureToolsReadyOrPrompt(false, !string.IsNullOrEmpty(galleryConvertKey), false, true, delegate { StartDownload(); })) return;
             }
             else
             {
@@ -892,12 +898,21 @@ namespace YtDlpSimple
 
                     int exitCode = -1;
                     string downloadedFilePath = "";
+                    List<string> galleryDownloadedImages = new List<string>();
                     try
                     {
                         exitCode = RunToolProcess(exeToRun, args,
                             delegate(string line)
                             {
-                                if (!isGallery && dlTargetMb > 0)
+                                if (isGallery && !string.IsNullOrEmpty(galleryConvertKey))
+                                {
+                                    string p = line.Trim().TrimStart('#', ' ');
+                                    if (ToolManager.IsImageFile(p) && File.Exists(p) && !galleryDownloadedImages.Contains(p))
+                                    {
+                                        galleryDownloadedImages.Add(p);
+                                    }
+                                }
+                                else if (!isGallery && dlTargetMb > 0)
                                 {
                                     string found = TryExtractYtDlpOutputPath(line);
                                     if (!string.IsNullOrEmpty(found)) downloadedFilePath = found;
@@ -914,6 +929,42 @@ namespace YtDlpSimple
                     {
                         lastErrorLine = ex.Message;
                         RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                    }
+
+                    if (exitCode == 0 && !_cancelRequested && isGallery && !string.IsNullOrEmpty(galleryConvertKey) && galleryDownloadedImages.Count > 0)
+                    {
+                        string extOut = galleryConvertKey.Substring(2);
+                        ConvertFormatPreset imgFmt = new ConvertFormatPreset(galleryConvertKey, extOut.ToUpperInvariant(), extOut, false, false, false, false, true, false);
+                        string ffmpegExe = ToolManager.GetFfmpegPath();
+                        int convOk = 0;
+                        for (int k = 0; k < galleryDownloadedImages.Count && !_cancelRequested; k++)
+                        {
+                            string srcImg = galleryDownloadedImages[k];
+                            string dstImg = Path.ChangeExtension(srcImg, "." + extOut);
+                            if (string.Equals(srcImg, dstImg, StringComparison.OrdinalIgnoreCase)) { convOk++; continue; }
+                            FfmpegJobOptions imgJob = new FfmpegJobOptions();
+                            imgJob.InputFile = srcImg;
+                            imgJob.OutputFile = dstImg;
+                            imgJob.Format = imgFmt;
+                            imgJob.QualityKey = "balanced";
+                            imgJob.ResolutionKey = "orig";
+                            imgJob.RotationKey = "none";
+                            if (RunToolProcess(ffmpegExe, ToolManager.BuildFfmpegArguments(imgJob), null, null) == 0 && File.Exists(dstImg))
+                            {
+                                convOk++;
+                                try { File.Delete(srcImg); } catch { }
+                            }
+                            int cur = k + 1;
+                            int tot = galleryDownloadedImages.Count;
+                            RunOnUi(delegate
+                            {
+                                _progressBar.Indeterminate = false;
+                                _progressBar.Value = Math.Min(99.0, cur * 100.0 / tot);
+                                SetStatus(string.Format("{0}Convertendo imagens para {1} ({2}/{3})...", prefix, extOut.ToUpperInvariant(), cur, tot), false);
+                            });
+                        }
+                        int doneCount = convOk;
+                        RunOnUi(delegate { AppendLog(string.Format("✓ {0} imagem(ns) convertida(s) para {1}.", doneCount, extOut.ToUpperInvariant())); });
                     }
 
                     if (exitCode == 0 && !_cancelRequested && !isGallery && dlTargetMb > 0 && !string.IsNullOrEmpty(downloadedFilePath) && File.Exists(downloadedFilePath))

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("3.4.0.0")]
-[assembly: AssemblyFileVersion("3.4.0.0")]
+[assembly: AssemblyVersion("3.5.0.0")]
+[assembly: AssemblyFileVersion("3.5.0.0")]
 
 namespace YtDlpSimple
 {
