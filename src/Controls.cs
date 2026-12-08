@@ -611,7 +611,7 @@ namespace YtDlpSimple
     {
         public event EventHandler SelectedIndexChanged;
 
-        private readonly string[] _labels;
+        private string[] _labels;
         private int _selectedIndex = 0;
         private int _hoverIndex = -1;
 
@@ -656,6 +656,21 @@ namespace YtDlpSimple
         public void SetSelectedIndexImmediate(int idx)
         {
             SelectIndex(idx, false);
+        }
+
+        public void SetLabels(string[] labels, int selectedIndex)
+        {
+            if (labels == null || labels.Length == 0) return;
+            _labels = labels;
+            _selectedIndex = Math.Max(0, Math.Min(selectedIndex, _labels.Length - 1));
+            _hoverIndex = -1;
+            _animPhase = 0;
+            _animTimer.Stop();
+            RectangleF r = GetSegmentRect(_selectedIndex);
+            _pillLeft = r.X;
+            _pillWidth = r.Width;
+            _hasLayout = true;
+            Invalidate();
         }
 
         private void SelectIndex(int idx, bool animate)
@@ -872,7 +887,7 @@ namespace YtDlpSimple
                 float startX = seg.X + (seg.Width - totalW) / 2f;
                 float centerY = seg.Y + seg.Height / 2f;
 
-                DrawSegmentIcon(g, i, startX, centerY - iconSize / 2f, iconSize, fg);
+                DrawSegmentIcon(g, _labels[i], startX, centerY - iconSize / 2f, iconSize, fg);
 
                 TextRenderer.DrawText(g, _labels[i], useFont,
                     new Rectangle((int)Math.Round(startX + iconSize + iconGap), (int)Math.Round(seg.Y), textSz.Width + 4, (int)Math.Round(seg.Height)),
@@ -880,17 +895,17 @@ namespace YtDlpSimple
             }
         }
 
-        private static void DrawSegmentIcon(Graphics g, int idx, float x, float y, float sz, Color col)
+        private static void DrawSegmentIcon(Graphics g, string label, float x, float y, float sz, Color col)
         {
+            string key = (label ?? "").Trim().ToLowerInvariant();
             using (Pen p = new Pen(col, 1.45f))
             {
                 p.StartCap = LineCap.Round;
                 p.EndCap = LineCap.Round;
                 p.LineJoin = LineJoin.Round;
 
-                if (idx == 0)
+                if (key == "baixar")
                 {
-                    // Download arrow icon
                     float cx = x + sz * 0.5f;
                     g.DrawLine(p, cx, y + 1.5f, cx, y + sz * 0.68f);
                     g.DrawLines(p, new PointF[]
@@ -901,18 +916,34 @@ namespace YtDlpSimple
                     });
                     g.DrawLine(p, x + 2f, y + sz - 1.5f, x + sz - 2f, y + sz - 1.5f);
                 }
-                else if (idx == 1)
+                else if (key == "mídia" || key == "midia" || key == "converter")
                 {
-                    // Convert / swap cycle icon
                     RectangleF arcR = new RectangleF(x + 1.5f, y + 1.5f, sz - 3f, sz - 3f);
                     g.DrawArc(p, arcR, 200, 145);
                     g.DrawArc(p, arcR, 20, 145);
                     g.DrawLine(p, x + sz - 2.2f, y + 2.2f, x + sz - 2.0f, y + 5.0f);
                     g.DrawLine(p, x + 2.2f, y + sz - 2.2f, x + 2.0f, y + sz - 5.0f);
                 }
+                else if (key == "arquivos")
+                {
+                    g.DrawRectangle(p, x + 1.5f, y + 2f, sz - 3f, sz - 4f);
+                    g.DrawLine(p, x + 1.5f, y + 5.2f, x + sz - 1.5f, y + 5.2f);
+                    g.DrawLine(p, x + sz * 0.38f, y + 7.6f, x + sz * 0.62f, y + 7.6f);
+                }
+                else if (key == "adobe")
+                {
+                    float cx = x + sz * 0.5f;
+                    float cy = y + sz * 0.5f;
+                    g.DrawPolygon(p, new PointF[]
+                    {
+                        new PointF(cx, y + 1.2f),
+                        new PointF(x + sz - 1.5f, cy),
+                        new PointF(cx, y + sz - 1.2f),
+                        new PointF(x + 1.5f, cy)
+                    });
+                }
                 else
                 {
-                    // Cloud / Drive icon
                     g.DrawArc(p, x + 1.0f, y + 4.8f, 4.6f, 4.6f, 90, 180);
                     g.DrawArc(p, x + 2.8f, y + 2.2f, 5.6f, 5.6f, 185, 165);
                     g.DrawArc(p, x + 6.4f, y + 4.8f, 4.6f, 4.6f, 270, 180);
@@ -1612,7 +1643,8 @@ namespace YtDlpSimple
         MuteAudio,
         NormalizeAudio,
         VerifyCheck,
-        History
+        History,
+        Gear
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1924,6 +1956,21 @@ namespace YtDlpSimple
                             new PointF(cx, cy + 0.2f),
                             new PointF(cx + 2.8f, cy + 1.8f)
                         });
+                        break;
+
+                    case IconKind.Gear:
+                        // Minimalist settings gear
+                        g.DrawEllipse(p, cx - 2.4f, cy - 2.4f, 4.8f, 4.8f);
+                        g.DrawEllipse(p, cx - 5.2f, cy - 5.2f, 10.4f, 10.4f);
+                        for (int t = 0; t < 8; t++)
+                        {
+                            double ang = t * Math.PI / 4.0;
+                            float x1 = cx + (float)(Math.Cos(ang) * 5.2);
+                            float y1 = cy + (float)(Math.Sin(ang) * 5.2);
+                            float x2 = cx + (float)(Math.Cos(ang) * 6.9);
+                            float y2 = cy + (float)(Math.Sin(ang) * 6.9);
+                            g.DrawLine(p, x1, y1, x2, y2);
+                        }
                         break;
                 }
             }

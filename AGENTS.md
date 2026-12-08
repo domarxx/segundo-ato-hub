@@ -1,9 +1,9 @@
 # AGENTS.md — Segundo Ato Hub (`domarxx/segundo-ato-hub`)
 
 ## 1. Visão Geral e Stack
-- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp` e `gallery-dl`** (vídeos, áudios, imagens/galerias/CBZ/ZIP), **conversão/otimização via `FFmpeg`** (vídeo, áudio, imagens WebP/JPG/PNG/AVIF, CBZ e tamanho alvo 2-pass) e **transferências/integridade multi-nuvem via `rclone`** (`Google Drive`, `OneDrive`, `Dropbox` e `Zoho WorkDrive`).
+- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, organizado em **5 abas**: **Baixar** (`yt-dlp`, `gallery-dl`, `aria2c`), **Mídia** (`FFmpeg`/`ffprobe`, corte de silêncio, `Real-ESRGAN` IA), **Arquivos** (`7-Zip CLI`, `pdfcpu`), **Drive** (`rclone` multi-nuvem) e **Adobe** (After Effects `HUB2ATO` ExtendScript, oculta automaticamente se não houver Adobe detectado).
 - **Stack:** C# 5 (.NET Framework 4.x / WinForms), compilado diretamente com o `csc.exe` nativo do Windows (`Zero-Dependency`, sem SDK externo, sem Node/Python em runtime).
-- **Dependências de runtime:** 100% sob demanda via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\SegundoAtoHub\bin\` → `PATH` do Windows, com migração incremental de `%LOCALAPPDATA%\YTDlpSimple`). Se `yt-dlp.exe`, `ffmpeg.exe`, `rclone.exe` ou `gallery-dl.exe` faltarem ao acionar uma ação, exibe `DependencyPromptForm` e baixa/extrai após confirmação.
+- **Dependências de runtime:** 100% sob demanda via `ToolManager` (ordem: `bin\` ao lado do `.exe` → `AppDataDir\bin\` → `PATH` do Windows). Suporta **modo portátil inteligente** (`<exeDir>\dados\` em pastas portáteis sem `%LOCALAPPDATA%\SegundoAtoHub\` prévio, ou `%LOCALAPPDATA%\SegundoAtoHub\` caso contrário). Todos os pacotes exibem link oficial do GitHub no prompt e em `SettingsForm`.
 
 ## 2. Comandos de Build e Execução
 - **Compilar executável portátil (`dist/Segundo Ato Hub.exe`):**
@@ -14,35 +14,34 @@
   ```powershell
   & ".\dist\Segundo Ato Hub.exe"
   ```
-- **Pré-visualizar o diálogo de confirmação de dependências ou de nova versão:**
+- **Pré-visualizar diálogos:**
   ```powershell
   & ".\dist\Segundo Ato Hub.exe" --test-setup
   & ".\dist\Segundo Ato Hub.exe" --test-update
   ```
 
 ## 3. Arquitetura e Arquivos
-- `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` display + `Segoe UI` / `Segoe UI Semibold` TrueType + logo horizontal 1 linha `SegundoAto_Negativo.svg`).
-- `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel`, `CrispLabel` (com `LabelIconKind` vetorial para Origem/Destino), `BrandHeader`, `ElasticSegmentedControl`, `IconButton`, `ChipButton`, `RangeTrimSlider`, `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
-- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, modelos de job (`YtDlpJobOptions`, `FfmpegJobOptions`, `RcloneJobOptions`, `CloudProvider`) e `ToolManager` (`yt-dlp`, `FFmpeg`, `rclone`, parser multi-nuvem com detecção de links públicos não suportados, API de e-mail/nome de pasta do Google Drive e argumentos).
-- `src/Dialogs.cs` — Classe base `BrandedDialogForm` (backdrop, DWM dark caption, top bar e footer compartilhados) + `DependencyPromptForm`, `UpdateAvailableForm`, `PortBlockedPromptForm` e `ConfirmCloseBusyForm`.
-- `src/Program.cs` — Entry point (`Program.Main`) e núcleo da `partial class MainForm` (janela frameless `DWMWCP_ROUND`, persistência de posição multi-monitor, confirmação de fechamento em atividade, header, abas, `ReflowLayout`, `LoadConfig`/`SaveConfig`, auto-update, auto-setup, atualização conjunta dos motores, `RunToolProcess`, `BeginBusyState`/`EndBusyState`).
-- `src/MainForm.Download.cs` — Aba **Baixar** (`yt-dlp`), painel Avançado recolhível, timeline visual e parser de streams JSON.
-- `src/MainForm.Convert.cs` — Aba **Converter** (`FFmpeg`), presets, drag-and-drop e duração via `ffprobe`.
-- `src/MainForm.Drive.cs` — Aba **Drive** (`rclone`), seletor multi-nuvem (`Google Drive`, `OneDrive`, `Dropbox`, `Zoho`), OAuth independente por nuvem, recuperação da porta `53682`, Origem e Destino unificados (`Nuvem → PC`, `Nuvem → Nuvem` e `PC → Nuvem`), auto-probe de nomes e peso nos títulos, dicas flutuantes explícitas de limitações, guardrails de conexões (`2x`–`12x`), `Manter pasta / Só arquivos` e verificação de integridade (`rclone check`).
-- `assets/Urbanist-Black.ttf` — Fonte display oficial (embutida via `/resource:`).
-- `assets/SegundoAto_Negativo.svg` — Logotipo oficial horizontal (1 linha) da Segundo Ato (embutido via `/resource:`).
-- `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
+- `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` + `Segoe UI` + logo `SegundoAto_Negativo.svg`).
+- `src/Controls.cs` — Controles desenhados em GDI/GDI+: `GlassPanel`, `CrispLabel`, `BrandHeader`, `ElasticSegmentedControl` (abas dinâmicas com ícones por rótulo), `IconButton`, `ChipButton`, `RangeTrimSlider`, `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
+- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, modelos de job e `ToolManager` (resolução/gestão de todos os 8 motores + scripts `HUB2ATO`, modo portátil inteligente, detecção do After Effects, WinGet uninstall, parser multi-nuvem e links oficiais GitHub).
+- `src/Dialogs.cs` — Classe base frameless `BrandedDialogForm` (`DWMWCP_ROUND`, botão `×`, backdrop pré-alocado) + `DependencyPromptForm`, `UpdateAvailableForm`, `PortBlockedPromptForm`, `ConfirmCloseBusyForm`, `ConfirmSystemUninstallForm` e `SettingsForm` (sanfona animada 60fps de pacotes, links GitHub, desinstalação local/lote/WinGet e visibilidade das abas).
+- `src/Program.cs` — Entry point (`Program.Main`) e núcleo da `partial class MainForm` (janela frameless, abas dinâmicas, auto-ocultação da aba Adobe sem instalação, `⚙ Configurações`, `LoadConfig`/`SaveConfig`, auto-update, auto-setup sob demanda de todos os 8 motores e `RunToolProcess`).
+- `src/MainForm.Download.cs` — Aba **Baixar** com 3 chips (`Vídeo / Áudio` via `yt-dlp`, `Imagens / Galerias` via `gallery-dl`, `Arquivo / Torrent` via `aria2c`), detecção automática de `magnet:?`/`.torrent`/`.zip`/`.iso`, painel Avançado recolhível e timeline visual.
+- `src/MainForm.Convert.cs` — Aba **Mídia** sensível ao contexto (filtra formatos por tipo `video`/`audio`/`image`/`cbz`), inspeção `ffprobe` automática no cabeçalho de Origem, prévia viva no Destino, corte automático de silêncio (`FFmpeg`), Upscale IA 2x/4x (`Real-ESRGAN`) e roteamento inteligente de Drag & Drop (`.pdf`/compactados → `Arquivos`, pastas → `Drive`, mídia → `Mídia`).
+- `src/MainForm.Files.cs` — Aba **Arquivos** com chips táteis (sem dropdowns): **Compactar / Extrair** (`7-Zip CLI` `.zip`, `.7z`, `.rar`, `.tar.gz`, `.iso` + senha opcional) e **Ferramentas PDF** (`pdfcpu` comprimir, juntar, dividir e extrair páginas).
+- `src/MainForm.Drive.cs` — Aba **Drive** (`rclone` multi-nuvem: Google Drive, OneDrive, Dropbox, Zoho), 3 fluxos automáticos, histórico recente, último par, verificação de integridade (`rclone check`) e auto-recuperação da porta `53682`.
+- `src/MainForm.Adobe.cs` — Aba **Adobe** (`AfterFX.exe -r`): detecção do After Effects, extração sob demanda de `hub2ato_host.zip`, ações rápidas e 11 ferramentas `HUB2ATO` integradas.
+- `assets/` — `Urbanist-Black.ttf`, `SegundoAto_Negativo.svg`, `segundoato.ico` e `hub2ato_host.zip` (todos embutidos via `/resource:` pelo `build.ps1`).
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato Hub.exe`.
-- `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release com `Segundo-Ato-Hub.exe` anexado a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`3.5.0`).
+- `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release a cada tag `v*`.
+- `VERSION` — Versão atual SemVer (`4.0.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.
-- Preferências locais salvas em `%LOCALAPPDATA%\SegundoAtoHub\config.txt` e token OAuth do Google Drive em `%LOCALAPPDATA%\SegundoAtoHub\rclone.conf` (migrados automaticamente do diretório legado `YTDlpSimple`).
-- Binários baixados pelo auto-setup ficam isolados em `%LOCALAPPDATA%\SegundoAtoHub\bin\`.
+- Preferências locais em `<AppDataDir>\config.txt`, histórico do Drive em `<AppDataDir>\drive_recent.txt`, tokens OAuth em `<AppDataDir>\rclone.conf`, binários sob demanda em `<AppDataDir>\bin\` e scripts Adobe em `<AppDataDir>\adobe\hub2ato\`.
 
 ## 5. Armadilhas Conhecidas e Versionamento
 - **Sintaxe C# 5 obrigatória:** O `csc.exe` do .NET Framework 4.0 não suporta C# 6+ (`$"..."`, `?.`, `nameof`, `out var`, expression-bodied members). Mantenha todos os `src\*.cs` estritamente em C# 5.
 - **Encoding UTF-8:** Sempre compilar com `/codepage:65001` no `build.ps1`.
-- **Cancelamento:** Usa `taskkill /PID <pid> /T /F` para encerrar `yt-dlp`/`ffmpeg` sem processos órfãos.
+- **Cancelamento:** Usa `taskkill /PID <pid> /T /F` para encerrar subprocessos sem processos órfãos.
 - **Versionamento (SemVer):** Ao alterar o projeto, incrementar `VERSION`, `AppInfo.Version` em `src/Tools.cs` e `AssemblyVersion`/`AssemblyFileVersion` em `src/Program.cs` seguindo `MAJOR.MINOR.PATCH`.

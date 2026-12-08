@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "3.5.0";
+        public const string Version = "4.0.0";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";
@@ -359,6 +359,18 @@ namespace YtDlpSimple
         public string BwLimit;
     }
 
+    class ToolPackageInfo
+    {
+        public string Key;
+        public string Name;
+        public string Description;
+        public string RepoUrl;
+        public bool Installed;
+        public bool IsSystemPath;
+        public long SizeBytes;
+        public string PathInfo;
+    }
+
     static class ToolManager
     {
         public const string YtDlpRepoUrl = "https://github.com/yt-dlp/yt-dlp";
@@ -369,15 +381,390 @@ namespace YtDlpSimple
         public const string RcloneDownloadUrl = "https://downloads.rclone.org/rclone-current-windows-amd64.zip";
         public const string GalleryDlRepoUrl = "https://github.com/mikf/gallery-dl";
         public const string GalleryDlDownloadUrl = "https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe";
+        public const string Aria2RepoUrl = "https://github.com/aria2/aria2";
+        public const string Aria2DownloadUrl = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
+        public const string RealEsrganRepoUrl = "https://github.com/xinntao/Real-ESRGAN";
+        public const string RealEsrganDownloadUrl = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip";
+        public const string SevenZipRepoUrl = "https://github.com/ip7z/7zip";
+        public const string SevenZipRunnerUrl = "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe";
+        public const string SevenZipPackageUrl = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe";
+        public const string PdfCpuRepoUrl = "https://github.com/pdfcpu/pdfcpu";
+        public const string PdfCpuDownloadUrl = "https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Windows_x86_64.zip";
 
         public static string RcloneConfigPath
         {
             get { return Path.Combine(AppDataDir, "rclone.conf"); }
         }
 
+        private static string _resolvedAppDataDir = null;
+        private static bool _isPortableDataDir = false;
+
+        public static bool IsPortableDataDir
+        {
+            get
+            {
+                string ignored = AppDataDir;
+                return _isPortableDataDir;
+            }
+        }
+
         public static string AppDataDir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SegundoAtoHub"); }
+            get
+            {
+                if (_resolvedAppDataDir != null) return _resolvedAppDataDir;
+                string appDataFallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SegundoAtoHub");
+                try
+                {
+                    string exeDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                    string portableDir = Path.Combine(exeDir, "dados");
+                    if (Directory.Exists(portableDir))
+                    {
+                        _resolvedAppDataDir = portableDir;
+                        _isPortableDataDir = true;
+                        return _resolvedAppDataDir;
+                    }
+                    if (!Directory.Exists(appDataFallback) && IsSafePortableDirectory(exeDir))
+                    {
+                        Directory.CreateDirectory(portableDir);
+                        _resolvedAppDataDir = portableDir;
+                        _isPortableDataDir = true;
+                        return _resolvedAppDataDir;
+                    }
+                }
+                catch { }
+                _resolvedAppDataDir = appDataFallback;
+                _isPortableDataDir = false;
+                return _resolvedAppDataDir;
+            }
+        }
+
+        private static bool IsSafePortableDirectory(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            try
+            {
+                string full = Path.GetFullPath(dir).TrimEnd('\\').ToLowerInvariant();
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory).TrimEnd('\\').ToLowerInvariant();
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\').ToLowerInvariant();
+                string downloads = Path.Combine(profile, "downloads");
+                string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd('\\').ToLowerInvariant();
+                string progFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86).TrimEnd('\\').ToLowerInvariant();
+                if (full == desktop || full == downloads || full == profile) return false;
+                if (!string.IsNullOrEmpty(progFiles) && full.StartsWith(progFiles)) return false;
+                if (!string.IsNullOrEmpty(progFilesX86) && full.StartsWith(progFilesX86)) return false;
+
+                string probe = Path.Combine(dir, ".sato_write_probe_" + Process.GetCurrentProcess().Id);
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static string AdobeHostDir
+        {
+            get { return Path.Combine(AppDataDir, "adobe", "host"); }
+        }
+
+        public static string RealEsrganDir
+        {
+            get { return Path.Combine(LocalBinDir, "realesrgan"); }
+        }
+
+        public static bool IsAdobeHostInstalled()
+        {
+            return File.Exists(Path.Combine(AdobeHostDir, "index.jsx"));
+        }
+
+        public static bool EnsureAdobeHostScriptsExtracted()
+        {
+            try
+            {
+                if (IsAdobeHostInstalled()) return true;
+                System.Reflection.Assembly asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (Stream st = asm.GetManifestResourceStream("hub2ato_host.zip"))
+                {
+                    if (st == null) return false;
+                    if (!Directory.Exists(AdobeHostDir)) Directory.CreateDirectory(AdobeHostDir);
+                    string tmpZip = Path.Combine(Path.GetTempPath(), "sato_hub2ato_" + Guid.NewGuid().ToString("N") + ".zip");
+                    try
+                    {
+                        using (FileStream fs = File.Create(tmpZip))
+                        {
+                            st.CopyTo(fs);
+                        }
+                        System.IO.Compression.ZipFile.ExtractToDirectory(tmpZip, AdobeHostDir);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                    }
+                }
+                return IsAdobeHostInstalled();
+            }
+            catch { return false; }
+        }
+
+        public static string FindAfterEffectsExe(string customPath)
+        {
+            if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath)) return customPath;
+            try
+            {
+                Process[] procs = Process.GetProcessesByName("AfterFX");
+                if (procs != null && procs.Length > 0)
+                {
+                    try
+                    {
+                        string runningPath = procs[0].MainModule.FileName;
+                        if (!string.IsNullOrEmpty(runningPath) && File.Exists(runningPath)) return runningPath;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string adobeRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Adobe");
+                if (Directory.Exists(adobeRoot))
+                {
+                    string[] dirs = Directory.GetDirectories(adobeRoot, "Adobe After Effects*");
+                    Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+                    for (int i = dirs.Length - 1; i >= 0; i--)
+                    {
+                        string candidate = Path.Combine(dirs[i], "Support Files", "AfterFX.exe");
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static List<ToolPackageInfo> GetManagedPackages()
+        {
+            List<ToolPackageInfo> list = new List<ToolPackageInfo>();
+            list.Add(BuildSingleFilePkg("yt-dlp", "yt-dlp", "Download de vídeos e áudios (1.000+ sites)", "yt-dlp.exe", YtDlpRepoUrl));
+            list.Add(BuildFfmpegPkg());
+            list.Add(BuildSingleFilePkg("rclone", "rclone", "Transferências multi-nuvem (Drive, OneDrive, Dropbox, Zoho)", "rclone.exe", RcloneRepoUrl));
+            list.Add(BuildSingleFilePkg("gallery-dl", "gallery-dl", "Download de imagens, galerias, CBZ e ZIP", "gallery-dl.exe", GalleryDlRepoUrl));
+            list.Add(BuildSingleFilePkg("aria2", "aria2c", "Download direto acelerado 16x com retomada", "aria2c.exe", Aria2RepoUrl));
+            list.Add(BuildDirPkg("realesrgan", "Real-ESRGAN (IA)", "Upscale IA 2x / 4x de imagens usando GPU Vulkan", RealEsrganDir, "realesrgan-ncnn-vulkan.exe", RealEsrganRepoUrl));
+            list.Add(BuildSingleFilePkg("7zip", "7-Zip CLI (7z)", "Extrair e compactar .zip, .7z, .rar, .tar.gz e .iso", "7z.exe", SevenZipRepoUrl));
+            list.Add(BuildSingleFilePkg("pdfcpu", "pdfcpu (PDF)", "Comprimir, juntar, dividir e extrair páginas de PDFs", "pdfcpu.exe", PdfCpuRepoUrl));
+            list.Add(BuildAdobePkg());
+            return list;
+        }
+
+        private static ToolPackageInfo BuildDirPkg(string key, string name, string desc, string dir, string markerExe, string repoUrl)
+        {
+            ToolPackageInfo p = new ToolPackageInfo();
+            p.Key = key;
+            p.Name = name;
+            p.Description = desc;
+            p.RepoUrl = repoUrl;
+            if (File.Exists(Path.Combine(dir, markerExe)))
+            {
+                p.Installed = true;
+                p.PathInfo = dir;
+                long total = 0;
+                try
+                {
+                    foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                    {
+                        try { total += new FileInfo(f).Length; } catch { }
+                    }
+                }
+                catch { }
+                p.SizeBytes = total;
+            }
+            return p;
+        }
+
+        private static ToolPackageInfo BuildSingleFilePkg(string key, string name, string desc, string exeName, string repoUrl)
+        {
+            ToolPackageInfo p = new ToolPackageInfo();
+            p.Key = key;
+            p.Name = name;
+            p.Description = desc;
+            p.RepoUrl = repoUrl;
+            string local = Path.Combine(LocalBinDir, exeName);
+            if (File.Exists(local))
+            {
+                p.Installed = true;
+                p.IsSystemPath = false;
+                p.PathInfo = local;
+                try { p.SizeBytes = new FileInfo(local).Length; } catch { }
+            }
+            else
+            {
+                string resolved = ResolveToolPath(exeName);
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    p.Installed = true;
+                    p.IsSystemPath = true;
+                    p.PathInfo = resolved;
+                    try { p.SizeBytes = new FileInfo(resolved).Length; } catch { }
+                }
+            }
+            return p;
+        }
+
+        private static ToolPackageInfo BuildFfmpegPkg()
+        {
+            ToolPackageInfo p = new ToolPackageInfo();
+            p.Key = "ffmpeg";
+            p.Name = "FFmpeg + ffprobe";
+            p.Description = "Conversão de mídia, otimização web, CBZ e tamanho alvo";
+            p.RepoUrl = FfmpegRepoUrl;
+            string ff = Path.Combine(LocalBinDir, "ffmpeg.exe");
+            if (File.Exists(ff))
+            {
+                p.Installed = true;
+                p.IsSystemPath = false;
+                p.PathInfo = LocalBinDir;
+                long total = 0;
+                try
+                {
+                    foreach (string f in Directory.GetFiles(LocalBinDir))
+                    {
+                        string fn = Path.GetFileName(f).ToLowerInvariant();
+                        if (fn == "ffmpeg.exe" || fn == "ffprobe.exe" || fn.EndsWith(".dll"))
+                        {
+                            try { total += new FileInfo(f).Length; } catch { }
+                        }
+                    }
+                }
+                catch { }
+                p.SizeBytes = total;
+            }
+            else
+            {
+                string resolved = GetFfmpegPath();
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    p.Installed = true;
+                    p.IsSystemPath = true;
+                    p.PathInfo = resolved;
+                    try
+                    {
+                        long total = new FileInfo(resolved).Length;
+                        string ffprobe = GetFfprobePath();
+                        if (!string.IsNullOrEmpty(ffprobe) && File.Exists(ffprobe)) total += new FileInfo(ffprobe).Length;
+                        p.SizeBytes = total;
+                    }
+                    catch { }
+                }
+            }
+            return p;
+        }
+
+        private static ToolPackageInfo BuildAdobePkg()
+        {
+            ToolPackageInfo p = new ToolPackageInfo();
+            p.Key = "adobe";
+            p.Name = "Scripts Adobe (HUB2ATO)";
+            p.Description = "Módulos ExtendScript para After Effects (aba Adobe)";
+            p.RepoUrl = AppInfo.RepoUrl;
+            if (IsAdobeHostInstalled())
+            {
+                p.Installed = true;
+                p.PathInfo = AdobeHostDir;
+                long total = 0;
+                try
+                {
+                    foreach (string f in Directory.GetFiles(AdobeHostDir, "*", SearchOption.AllDirectories))
+                    {
+                        try { total += new FileInfo(f).Length; } catch { }
+                    }
+                }
+                catch { }
+                p.SizeBytes = total;
+            }
+            return p;
+        }
+
+        public static bool UninstallPackage(string key)
+        {
+            try
+            {
+                if (key == "yt-dlp") { DeleteFileQuiet(Path.Combine(LocalBinDir, "yt-dlp.exe")); return true; }
+                if (key == "rclone") { DeleteFileQuiet(Path.Combine(LocalBinDir, "rclone.exe")); return true; }
+                if (key == "gallery-dl") { DeleteFileQuiet(Path.Combine(LocalBinDir, "gallery-dl.exe")); return true; }
+                if (key == "aria2") { DeleteFileQuiet(Path.Combine(LocalBinDir, "aria2c.exe")); return true; }
+                if (key == "7zip") { DeleteFileQuiet(Path.Combine(LocalBinDir, "7z.exe")); DeleteFileQuiet(Path.Combine(LocalBinDir, "7z.dll")); return true; }
+                if (key == "pdfcpu") { DeleteFileQuiet(Path.Combine(LocalBinDir, "pdfcpu.exe")); return true; }
+                if (key == "realesrgan")
+                {
+                    if (Directory.Exists(RealEsrganDir)) Directory.Delete(RealEsrganDir, true);
+                    return true;
+                }
+                if (key == "ffmpeg")
+                {
+                    if (Directory.Exists(LocalBinDir))
+                    {
+                        foreach (string f in Directory.GetFiles(LocalBinDir))
+                        {
+                            string fn = Path.GetFileName(f).ToLowerInvariant();
+                            if (fn == "ffmpeg.exe" || fn == "ffprobe.exe" || fn.EndsWith(".dll")) DeleteFileQuiet(f);
+                        }
+                    }
+                    return true;
+                }
+                if (key == "adobe")
+                {
+                    string adobeRoot = Path.Combine(AppDataDir, "adobe");
+                    if (Directory.Exists(adobeRoot)) Directory.Delete(adobeRoot, true);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static bool UninstallSystemPackageViaWinget(string key, out string outputMsg)
+        {
+            outputMsg = "";
+            string[] ids = null;
+            if (key == "yt-dlp") ids = new string[] { "yt-dlp.yt-dlp" };
+            else if (key == "ffmpeg") ids = new string[] { "Gyan.FFmpeg", "yt-dlp.FFmpeg" };
+            else if (key == "rclone") ids = new string[] { "Rclone.Rclone" };
+            else if (key == "gallery-dl") ids = new string[] { "mikf.gallery-dl" };
+            else if (key == "aria2") ids = new string[] { "aria2.aria2" };
+            else if (key == "7zip") ids = new string[] { "7zip.7zip" };
+            if (ids == null) { outputMsg = "Pacote sem identificador WinGet conhecido."; return false; }
+
+            bool anyOk = false;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo("winget", "uninstall --id " + ids[i] + " --exact --silent --accept-source-agreements");
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    using (Process p = Process.Start(psi))
+                    {
+                        string o = p.StandardOutput.ReadToEnd();
+                        string e = p.StandardError.ReadToEnd();
+                        p.WaitForExit(45000);
+                        if (p.ExitCode == 0) anyOk = true;
+                        if (!string.IsNullOrWhiteSpace(o)) sb.AppendLine(o.Trim());
+                        if (!string.IsNullOrWhiteSpace(e)) sb.AppendLine(e.Trim());
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine(ex.Message); }
+            }
+            outputMsg = sb.ToString().Trim();
+            return anyOk;
+        }
+
+        private static void DeleteFileQuiet(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
         }
 
         public static string LegacyAppDataDir
@@ -491,6 +878,205 @@ namespace YtDlpSimple
         public static string GetFfprobePath() { return ResolveToolPath("ffprobe.exe"); }
         public static string GetRclonePath() { return ResolveToolPath("rclone.exe"); }
         public static string GetGalleryDlPath() { return ResolveToolPath("gallery-dl.exe"); }
+        public static string GetAria2Path() { return ResolveToolPath("aria2c.exe"); }
+        public static string GetSevenZipPath()
+        {
+            string local = Path.Combine(LocalBinDir, "7z.exe");
+            if (File.Exists(local)) return local;
+            string found = ResolveToolPath("7z.exe");
+            if (!string.IsNullOrEmpty(found)) return found;
+            string pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "7-Zip", "7z.exe");
+            return File.Exists(pf) ? pf : null;
+        }
+        public static string GetPdfCpuPath() { return ResolveToolPath("pdfcpu.exe"); }
+
+        public static bool IsArchiveFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".zip" || ext == ".7z" || ext == ".rar" || ext == ".tar" || ext == ".gz" || ext == ".tgz" || ext == ".xz" || ext == ".iso";
+        }
+
+        public static string GetRealEsrganPath()
+        {
+            string local = Path.Combine(RealEsrganDir, "realesrgan-ncnn-vulkan.exe");
+            if (File.Exists(local)) return local;
+            return ResolveToolPath("realesrgan-ncnn-vulkan.exe");
+        }
+
+        public static string BuildAria2Arguments(YtDlpJobOptions o)
+        {
+            List<string> args = new List<string>();
+            args.Add("-x 16 -s 16 -k 1M -c --file-allocation=none --console-log-level=notice --summary-interval=1");
+            args.Add("-d");
+            args.Add(QuoteArg(o.Folder));
+            if (!string.IsNullOrWhiteSpace(o.RateLimit))
+            {
+                args.Add("--max-overall-download-limit=" + o.RateLimit.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(o.ProxyUrl))
+            {
+                args.Add("--all-proxy=" + QuoteArg(o.ProxyUrl.Trim()));
+            }
+            args.Add(QuoteArg(o.Url));
+            return string.Join(" ", args.ToArray());
+        }
+
+        public static string BuildRealEsrganArguments(string inputFile, string outputFile, int scale)
+        {
+            int s = (scale == 2) ? 2 : 4;
+            return "-i " + QuoteArg(inputFile) + " -o " + QuoteArg(outputFile) + " -s " + s + " -n realesrgan-x4plus";
+        }
+
+        public static bool IsAudioFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".m4a"
+                || ext == ".ogg" || ext == ".opus" || ext == ".aac" || ext == ".wma" || ext == ".aiff";
+        }
+
+        public static bool IsDirectArchiveOrTorrentUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            string s = url.Trim();
+            if (s.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase)) return true;
+            string clean = s.Split('?')[0].ToLowerInvariant();
+            return clean.EndsWith(".torrent") || clean.EndsWith(".iso") || clean.EndsWith(".zip")
+                || clean.EndsWith(".7z") || clean.EndsWith(".rar") || clean.EndsWith(".exe") || clean.EndsWith(".msi");
+        }
+
+        public static string FormatFfprobeCompactHeader(string json, string filePath)
+        {
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                if (root == null) return "";
+
+                List<string> parts = new List<string>();
+                object[] streams = root.ContainsKey("streams") ? root["streams"] as object[] : null;
+                bool hasVideo = false;
+                if (streams != null)
+                {
+                    foreach (object obj in streams)
+                    {
+                        Dictionary<string, object> st = obj as Dictionary<string, object>;
+                        if (st == null || !st.ContainsKey("codec_type")) continue;
+                        string type = Convert.ToString(st["codec_type"]);
+                        string codec = st.ContainsKey("codec_name") ? Convert.ToString(st["codec_name"]).ToUpperInvariant() : "";
+                        if (type == "video" && !hasVideo)
+                        {
+                            hasVideo = true;
+                            if (!string.IsNullOrEmpty(codec)) parts.Add(codec);
+                            if (st.ContainsKey("width") && st.ContainsKey("height"))
+                                parts.Add(Convert.ToString(st["width"]) + "×" + Convert.ToString(st["height"]));
+                            if (!IsImageFile(filePath) && st.ContainsKey("avg_frame_rate"))
+                            {
+                                string fps = FormatFractionFps(Convert.ToString(st["avg_frame_rate"]));
+                                if (!string.IsNullOrEmpty(fps)) parts.Add(fps.ToUpperInvariant());
+                            }
+                        }
+                        else if (type == "audio" && !hasVideo)
+                        {
+                            if (!string.IsNullOrEmpty(codec)) parts.Add(codec);
+                            if (st.ContainsKey("sample_rate"))
+                            {
+                                double sr;
+                                if (double.TryParse(Convert.ToString(st["sample_rate"]), NumberStyles.Any, CultureInfo.InvariantCulture, out sr) && sr > 0)
+                                    parts.Add(string.Format(CultureInfo.InvariantCulture, "{0:0.#}KHZ", sr / 1000.0));
+                            }
+                        }
+                    }
+                }
+
+                Dictionary<string, object> fmt = root.ContainsKey("format") ? root["format"] as Dictionary<string, object> : null;
+                if (fmt != null)
+                {
+                    long sz;
+                    if (fmt.ContainsKey("size") && fmt["size"] != null && long.TryParse(fmt["size"].ToString(), out sz) && sz > 0)
+                        parts.Add(FormatBytesReadable(sz).ToUpperInvariant());
+                    double dur;
+                    if (!IsImageFile(filePath) && fmt.ContainsKey("duration") && fmt["duration"] != null
+                        && double.TryParse(fmt["duration"].ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out dur) && dur > 0.5)
+                        parts.Add(FormatElapsedDuration(TimeSpan.FromSeconds(dur)).ToUpperInvariant());
+                }
+                return string.Join(" · ", parts.ToArray());
+            }
+            catch { return ""; }
+        }
+
+        public static string FormatFfprobeInspection(string json, string filePath)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("--- INSPEÇÃO TÉCNICA (ffprobe) ---");
+            sb.AppendLine("Arquivo: " + Path.GetFileName(filePath));
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                if (root == null) return sb.ToString() + "Não foi possível ler os metadados.";
+
+                Dictionary<string, object> fmt = root.ContainsKey("format") ? root["format"] as Dictionary<string, object> : null;
+                if (fmt != null)
+                {
+                    long sz;
+                    if (fmt.ContainsKey("size") && fmt["size"] != null && long.TryParse(fmt["size"].ToString(), out sz))
+                        sb.AppendLine("Tamanho: " + FormatBytesReadable(sz));
+                    double dur;
+                    if (fmt.ContainsKey("duration") && fmt["duration"] != null && double.TryParse(fmt["duration"].ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out dur) && dur > 0)
+                        sb.AppendLine("Duração: " + FormatElapsedDuration(TimeSpan.FromSeconds(dur)));
+                    long br;
+                    if (fmt.ContainsKey("bit_rate") && fmt["bit_rate"] != null && long.TryParse(fmt["bit_rate"].ToString(), out br) && br > 0)
+                        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Bitrate geral: {0:0.0} Mbps", br / 1000000.0));
+                }
+
+                object[] streams = root.ContainsKey("streams") ? root["streams"] as object[] : null;
+                if (streams != null)
+                {
+                    foreach (object obj in streams)
+                    {
+                        Dictionary<string, object> st = obj as Dictionary<string, object>;
+                        if (st == null || !st.ContainsKey("codec_type")) continue;
+                        string type = Convert.ToString(st["codec_type"]);
+                        string codec = st.ContainsKey("codec_name") ? Convert.ToString(st["codec_name"]).ToUpperInvariant() : "?";
+                        if (type == "video")
+                        {
+                            string w = st.ContainsKey("width") ? Convert.ToString(st["width"]) : "?";
+                            string h = st.ContainsKey("height") ? Convert.ToString(st["height"]) : "?";
+                            string fps = st.ContainsKey("avg_frame_rate") ? FormatFractionFps(Convert.ToString(st["avg_frame_rate"])) : "";
+                            string pix = st.ContainsKey("pix_fmt") ? Convert.ToString(st["pix_fmt"]) : "";
+                            string cs = st.ContainsKey("color_space") ? Convert.ToString(st["color_space"]) : "";
+                            string extra = (!string.IsNullOrEmpty(fps) ? (" · " + fps) : "")
+                                + (!string.IsNullOrEmpty(pix) ? (" · " + pix) : "")
+                                + (!string.IsNullOrEmpty(cs) ? (" · " + cs) : "");
+                            sb.AppendLine(string.Format("Vídeo: {0} · {1}x{2}{3}", codec, w, h, extra));
+                        }
+                        else if (type == "audio")
+                        {
+                            string sr = st.ContainsKey("sample_rate") ? (Convert.ToString(st["sample_rate"]) + " Hz") : "";
+                            string ch = st.ContainsKey("channels") ? (Convert.ToString(st["channels"]) + " ch") : "";
+                            sb.AppendLine(string.Format("Áudio: {0} · {1} · {2}", codec, ch, sr));
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("Erro ao ler JSON: " + ex.Message); }
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string FormatFractionFps(string frac)
+        {
+            if (string.IsNullOrEmpty(frac) || frac == "0/0") return "";
+            string[] p = frac.Split('/');
+            double num, den;
+            if (p.Length == 2 && double.TryParse(p[0], NumberStyles.Any, CultureInfo.InvariantCulture, out num)
+                && double.TryParse(p[1], NumberStyles.Any, CultureInfo.InvariantCulture, out den) && den > 0)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.##} fps", num / den);
+            }
+            return frac;
+        }
 
         public static double ParseTargetSizeMb(string raw)
         {

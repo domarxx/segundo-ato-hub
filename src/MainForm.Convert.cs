@@ -14,12 +14,16 @@ namespace YtDlpSimple
 {
     public partial class MainForm
     {
-        // Convert tab controls (FFmpeg — streamlined: 2 dropdowns + tactile buttons)
+        // Convert / Media tab controls (FFmpeg — context-aware + automatic ffprobe header)
         private GlassPanel _panelConvert;
+        private CrispLabel _lblConvOriginHeader;
+        private CrispLabel _lblConvOutputPreview;
         private CrispLabel _lblConvFilesError;
         private StyledTextBox _txtConvFiles;
         private IconButton _btnPickFiles;
         private IconButton _btnClearFiles;
+        private string _convInputKind = "video"; // video | audio | image | cbz
+        private int _convProbeGen = 0;
         private StyledTextBox _txtConvFolder;
         private IconButton _btnSameFolder;
         private IconButton _btnBrowseConvFolder;
@@ -57,17 +61,17 @@ namespace YtDlpSimple
             int y = 0;
             int iconBtnW = S(34);
 
-            // Input files
-            CrispLabel lblConvOrigin = CreateSectionLabel("ORIGEM · ARQUIVOS LOCAIS", 0, y, contentW);
-            lblConvOrigin.LeadingIcon = LabelIconKind.SourceOut;
-            lblConvOrigin.IconColor = BrandTheme.Accent;
-            _panelConvert.Controls.Add(lblConvOrigin);
+            // Input files (automatic ffprobe summary in header)
+            _lblConvOriginHeader = CreateSectionLabel("ORIGEM · ARQUIVOS LOCAIS", 0, y, contentW);
+            _lblConvOriginHeader.LeadingIcon = LabelIconKind.SourceOut;
+            _lblConvOriginHeader.IconColor = BrandTheme.Accent;
+            _panelConvert.Controls.Add(_lblConvOriginHeader);
             y += S(20);
 
             int filesW = contentW - (iconBtnW * 2) - (gap * 2);
 
             _txtConvFiles = new StyledTextBox(false);
-            _txtConvFiles.Placeholder = "Arraste vídeos, áudios ou imagens aqui ou clique ao lado...";
+            _txtConvFiles.Placeholder = "Arraste vídeos, áudios, imagens ou .cbz aqui...";
             _txtConvFiles.Inner.ReadOnly = true;
             _txtConvFiles.Location = new Point(0, y);
             _txtConvFiles.Size = new Size(filesW, S(34));
@@ -78,14 +82,15 @@ namespace YtDlpSimple
             _btnPickFiles.Size = new Size(iconBtnW, S(34));
             _btnPickFiles.Click += delegate { PickConvertFiles(); };
             _panelConvert.Controls.Add(_btnPickFiles);
-            tip.SetToolTip(_btnPickFiles, "Escolher arquivo(s) de vídeo ou áudio");
+            tip.SetToolTip(_btnPickFiles, "Escolher arquivo(s) de vídeo, áudio, imagem ou CBZ — o Hub detecta o tipo e mostra os dados técnicos automaticamente");
 
             _btnClearFiles = new IconButton(IconKind.Trash, "Limpar arquivos");
-            _btnClearFiles.Location = new Point(filesW + gap + iconBtnW + gap, y);
+            _btnClearFiles.Location = new Point(_btnPickFiles.Right + gap, y);
             _btnClearFiles.Size = new Size(iconBtnW, S(34));
             _btnClearFiles.Click += delegate
             {
                 _convInputFiles.Clear();
+                _convProbeGen++;
                 _convTrimSlider.SetDuration(600.0, false);
                 _txtConvTrimStart.Text = "";
                 _txtConvTrimEnd.Text = "";
@@ -103,11 +108,21 @@ namespace YtDlpSimple
             _panelConvert.Controls.Add(_lblConvFilesError);
             y += S(50);
 
-            // Output folder (inline toggle icon for "same folder as original" — zero floating checkbox)
-            CrispLabel lblConvDest = CreateSectionLabel("DESTINO · PASTA NO PC", 0, y, contentW);
+            // Output folder + live output preview badge
+            int previewW = S(260);
+            CrispLabel lblConvDest = CreateSectionLabel("DESTINO · PASTA NO PC", 0, y, contentW - previewW - S(8));
             lblConvDest.LeadingIcon = LabelIconKind.DestIn;
             lblConvDest.IconColor = BrandTheme.Foreground;
             _panelConvert.Controls.Add(lblConvDest);
+
+            _lblConvOutputPreview = new CrispLabel();
+            _lblConvOutputPreview.AlignRight = true;
+            _lblConvOutputPreview.Font = BrandAssets.CreateBodyFont(7.7f, FontStyle.Bold);
+            _lblConvOutputPreview.ForeColor = BrandTheme.MutedForeground;
+            _lblConvOutputPreview.Location = new Point(contentW - previewW, y - S(1));
+            _lblConvOutputPreview.Size = new Size(previewW, S(18));
+            _lblConvOutputPreview.Text = "";
+            _panelConvert.Controls.Add(_lblConvOutputPreview);
             y += S(20);
 
             int folderW = contentW - (iconBtnW * 2) - (gap * 2);
@@ -165,6 +180,7 @@ namespace YtDlpSimple
             _cmbConvRes = new CleanSelectBox();
             _cmbConvRes.Location = new Point(fmtW + colGap, y);
             _cmbConvRes.Size = new Size(resW, S(34));
+            _cmbConvRes.SelectedIndexChanged += delegate { UpdateConvertOutputPreview(""); };
             _panelConvert.Controls.Add(_cmbConvRes);
             y += S(46);
 
@@ -186,6 +202,7 @@ namespace YtDlpSimple
             _txtConvTargetMb.Placeholder = "ex: 10M";
             _txtConvTargetMb.Location = new Point(S(254), y);
             _txtConvTargetMb.Size = new Size(S(72), S(32));
+            _txtConvTargetMb.Inner.TextChanged += delegate { UpdateConvertOutputPreview(""); };
             _panelConvert.Controls.Add(_txtConvTargetMb);
             string convTargetTip = "Tamanho máximo do vídeo em MB (2-pass FFmpeg).\nEx: 10 (Discord), 16 (WhatsApp), 25, 50. Deixe vazio para livre.";
             tip.SetToolTip(_txtConvTargetMb, convTargetTip);
@@ -336,6 +353,7 @@ namespace YtDlpSimple
             _chipQualBalanced.IsActive = (key == "balanced");
             _chipQualCompact.IsActive = (key == "compact");
             _chipQualCopy.IsActive = (key == "copy");
+            UpdateConvertOutputPreview("");
         }
 
         private void UpdateConvFolderState()
@@ -387,6 +405,42 @@ namespace YtDlpSimple
             if (_txtConvTrimStart != null) _txtConvTrimStart.Enabled = !isImage;
             if (_txtConvTrimEnd != null) _txtConvTrimEnd.Enabled = !isImage;
             if (_convTrimSlider != null) _convTrimSlider.Enabled = !isImage;
+            UpdateConvertOutputPreview("");
+        }
+
+        private void UpdateConvertOutputPreview(string finishedSummary)
+        {
+            if (_lblConvOutputPreview == null) return;
+            if (!string.IsNullOrEmpty(finishedSummary))
+            {
+                _lblConvOutputPreview.Text = finishedSummary;
+                _lblConvOutputPreview.ForeColor = BrandTheme.Success;
+                return;
+            }
+            ConvertFormatPreset fmt = _cmbConvFormat != null ? _cmbConvFormat.SelectedItem as ConvertFormatPreset : null;
+            if (fmt == null || fmt.IsSeparator) { _lblConvOutputPreview.Text = ""; return; }
+
+            double targetMb = (!fmt.IsAudioOnly && !fmt.IsGif && !fmt.IsImage && _txtConvTargetMb != null)
+                ? ToolManager.ParseTargetSizeMb(_txtConvTargetMb.Text) : 0;
+            string resKey = (_cmbConvRes != null) ? GetSelectedOptionKey(_cmbConvRes) : "orig";
+            string resTag = (resKey == "orig" || string.IsNullOrEmpty(resKey)) ? "" : (" · " + (resKey == "vertical" ? "9:16" : (resKey + "p")));
+            string qTag = _convQualityKey == "high" ? "Alta" : (_convQualityKey == "compact" ? "Leve" : (_convQualityKey == "copy" ? "Copy" : "Padrão"));
+
+            if (fmt.Key == "v_cut_silence")
+                _lblConvOutputPreview.Text = "→ MP4 sem pausas (-32dB)";
+            else if (fmt.Key == "i_upscale_2x" || fmt.Key == "i_upscale_4x")
+                _lblConvOutputPreview.Text = "→ IA " + (fmt.Key == "i_upscale_2x" ? "2x" : "4x") + " (PNG)";
+            else if (fmt.Key == "i_cbz")
+                _lblConvOutputPreview.Text = "→ CBZ otimizado (WebP · " + qTag + ")";
+            else if (targetMb > 0)
+                _lblConvOutputPreview.Text = string.Format(CultureInfo.InvariantCulture, "→ MP4 · Máx. {0:0.#} MB{1}", targetMb, resTag);
+            else if (fmt.IsImage)
+                _lblConvOutputPreview.Text = "→ " + fmt.Extension.ToUpperInvariant() + " · " + qTag + resTag;
+            else if (fmt.IsAudioOnly)
+                _lblConvOutputPreview.Text = "→ Áudio " + fmt.Extension.ToUpperInvariant();
+            else
+                _lblConvOutputPreview.Text = "→ " + fmt.Extension.ToUpperInvariant() + " · " + qTag + resTag;
+            _lblConvOutputPreview.ForeColor = BrandTheme.MutedForeground;
         }
 
         private void SyncConvTrimSliderFromText()
@@ -401,61 +455,93 @@ namespace YtDlpSimple
 
         private void ProbeFirstConvertFileDuration()
         {
-            if (_convInputFiles.Count == 0) return;
-            string firstFile = _convInputFiles[0];
-            if (ToolManager.IsImageOrCbzFile(firstFile))
+            if (_convInputFiles.Count == 0)
             {
-                _convTrimSlider.SetDuration(600.0, false);
+                if (_lblConvOriginHeader != null)
+                {
+                    _lblConvOriginHeader.Text = "ORIGEM · ARQUIVOS LOCAIS";
+                    _lblConvOriginHeader.ForeColor = BrandTheme.MutedForeground;
+                    if (_tip != null) _tip.SetToolTip(_lblConvOriginHeader, "");
+                }
                 return;
             }
+            string firstFile = _convInputFiles[0];
+            int gen = ++_convProbeGen;
+
+            if (firstFile.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase))
+            {
+                _convTrimSlider.SetDuration(600.0, false);
+                long sz = 0;
+                try { sz = new FileInfo(firstFile).Length; } catch { }
+                _lblConvOriginHeader.Text = "ORIGEM · CBZ · " + ToolManager.FormatBytesReadable(sz).ToUpperInvariant();
+                _lblConvOriginHeader.ForeColor = BrandTheme.Foreground;
+                return;
+            }
+
+            if (ToolManager.IsImageFile(firstFile)) _convTrimSlider.SetDuration(600.0, false);
+            _lblConvOriginHeader.Text = "ORIGEM · ANALISANDO ARQUIVO...";
+            _lblConvOriginHeader.ForeColor = BrandTheme.MutedForeground;
+
             ThreadPool.QueueUserWorkItem(delegate
             {
-                double dur = ToolManager.ProbeDurationSeconds(firstFile);
-                if (dur > 0)
+                string ffprobe = ToolManager.GetFfprobePath();
+                string json = "";
+                if (!string.IsNullOrEmpty(ffprobe))
                 {
-                    RunOnUi(delegate
+                    try
                     {
-                        if (_convInputFiles.Count > 0 && _convInputFiles[0] == firstFile)
+                        ProcessStartInfo psi = CreateToolStartInfo(ffprobe, "-v quiet -print_format json -show_format -show_streams " + ToolManager.QuoteArg(firstFile));
+                        using (Process p = Process.Start(psi))
                         {
-                            _syncingConvTrim = true;
-                            _convTrimSlider.SetDuration(dur, true);
-                            _txtConvTrimStart.Text = "";
-                            _txtConvTrimEnd.Text = "";
-                            _syncingConvTrim = false;
+                            json = p.StandardOutput.ReadToEnd();
+                            p.WaitForExit(6000);
                         }
-                    });
+                    }
+                    catch { }
                 }
+
+                double dur = ToolManager.IsImageFile(firstFile) ? 0 : ToolManager.ProbeDurationSeconds(firstFile);
+                string compact = !string.IsNullOrEmpty(json) ? ToolManager.FormatFfprobeCompactHeader(json, firstFile) : "";
+                string fullTip = !string.IsNullOrEmpty(json) ? ToolManager.FormatFfprobeInspection(json, firstFile) : "";
+                if (string.IsNullOrEmpty(compact))
+                {
+                    try
+                    {
+                        FileInfo fi = new FileInfo(firstFile);
+                        compact = Path.GetExtension(firstFile).TrimStart('.').ToUpperInvariant() + " · " + ToolManager.FormatBytesReadable(fi.Length).ToUpperInvariant();
+                    }
+                    catch { }
+                }
+
+                RunOnUi(delegate
+                {
+                    if (gen != _convProbeGen || _convInputFiles.Count == 0 || _convInputFiles[0] != firstFile) return;
+                    if (!string.IsNullOrEmpty(compact))
+                    {
+                        string multi = _convInputFiles.Count > 1 ? (" (+" + (_convInputFiles.Count - 1) + ")") : "";
+                        _lblConvOriginHeader.Text = "ORIGEM · " + compact + multi;
+                        _lblConvOriginHeader.ForeColor = BrandTheme.Foreground;
+                    }
+                    if (_tip != null && !string.IsNullOrEmpty(fullTip))
+                    {
+                        _tip.SetToolTip(_lblConvOriginHeader, fullTip);
+                        _tip.SetToolTip(_txtConvFiles, fullTip);
+                    }
+                    if (dur > 0)
+                    {
+                        _syncingConvTrim = true;
+                        _convTrimSlider.SetDuration(dur, true);
+                        _txtConvTrimStart.Text = "";
+                        _txtConvTrimEnd.Text = "";
+                        _syncingConvTrim = false;
+                    }
+                });
             });
         }
 
         private void PopulateConvertPresets()
         {
-            _cmbConvFormat.Items.Clear();
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_cv", "── VÍDEO ──", "", false, false, false, false, true));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_h264", "MP4 · H.264 / AAC (universal)", "mp4", false, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_hevc", "MP4 · H.265 / HEVC (compacto)", "mp4", false, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_copy", "MP4 · Remux rápido (sem recodificar)", "mp4", false, true, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mov_prores", "MOV · ProRes 422 (edição Resolve/Premiere)", "mov", false, false, false, true, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mkv", "MKV · H.264 / AAC", "mkv", false, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_webm", "WEBM · VP9 / Opus (web)", "webm", false, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_avi", "AVI · MPEG-4", "avi", false, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_gif", "GIF animado (paleta otimizada)", "gif", false, false, true, false, false));
-
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ca", "── ÁUDIO (EXTRAIR / CONVERTER) ──", "", true, false, false, false, true));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_mp3", "MP3 · 320 kbps", "mp3", true, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_wav", "WAV · PCM 16-bit (edição)", "wav", true, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_flac", "FLAC · Lossless", "flac", true, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_m4a", "M4A · AAC 256 kbps", "m4a", true, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_opus", "OPUS · 192 kbps", "opus", true, false, false, false, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_ogg", "OGG · Vorbis", "ogg", true, false, false, false, false));
-
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ci", "── IMAGEM (OTIMIZAR WEB) ──", "", false, false, false, false, true, true));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_webp", "WEBP · Otimizado para Web (super leve)", "webp", false, false, false, false, true, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_jpg", "JPG · Otimizado para Web", "jpg", false, false, false, false, true, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_png", "PNG · Compactado", "png", false, false, false, false, true, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_avif", "AVIF · Ultra compacto (web moderna)", "avif", false, false, false, false, true, false));
-            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_cbz", "CBZ · Otimizar / Empacotar quadrinho (.cbz)", "cbz", false, false, false, false, true, false));
-            _cmbConvFormat.SelectedIndex = 1;
+            PopulateConvertFormatsForKind("video");
 
             _cmbConvRes.Items.Add(new OptionItem("orig", "Original (manter)", "", false));
             _cmbConvRes.Items.Add(new OptionItem("2160", "4K (2160p)", "", false));
@@ -464,6 +550,60 @@ namespace YtDlpSimple
             _cmbConvRes.Items.Add(new OptionItem("480", "480p", "", false));
             _cmbConvRes.Items.Add(new OptionItem("vertical", "Vertical 1080x1920 (Reels/Shorts)", "", false));
             _cmbConvRes.SelectedIndex = 0;
+            UpdateConvertControlStates();
+        }
+
+        private void PopulateConvertFormatsForKind(string kind)
+        {
+            _convInputKind = kind;
+            _cmbConvFormat.Items.Clear();
+
+            if (kind == "cbz")
+            {
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_cbz", "CBZ · Otimizar páginas para WebP (.cbz)", "cbz", false, false, false, false, true, false));
+                _cmbConvFormat.SelectedIndex = 0;
+            }
+            else if (kind == "image")
+            {
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_webp", "WEBP · Otimizado para Web (super leve)", "webp", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_jpg", "JPG · Otimizado para Web", "jpg", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_png", "PNG · Compactado sem perda", "png", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_avif", "AVIF · Ultra compacto (web moderna)", "avif", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_upscale_2x", "IA Upscale 2x (Beta) · Ampliar resolução (Real-ESRGAN)", "png", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_upscale_4x", "IA Upscale 4x (Beta) · Ampliar resolução (Real-ESRGAN)", "png", false, false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_cbz", "Empacotar fila em quadrinho (.cbz)", "cbz", false, false, false, false, true, false));
+                _cmbConvFormat.SelectedIndex = 0;
+            }
+            else if (kind == "audio")
+            {
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_mp3", "MP3 · 320 kbps", "mp3", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_wav", "WAV · PCM 16-bit (edição)", "wav", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_flac", "FLAC · Lossless", "flac", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_m4a", "M4A · AAC 256 kbps", "m4a", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_opus", "OPUS · 192 kbps", "opus", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_ogg", "OGG · Vorbis", "ogg", true, false, false, false, false));
+                _cmbConvFormat.SelectedIndex = 0;
+            }
+            else
+            {
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_cv", "── VÍDEO ──", "", false, false, false, false, true));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_h264", "MP4 · H.264 / AAC (universal)", "mp4", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_hevc", "MP4 · H.265 / HEVC (compacto)", "mp4", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mp4_copy", "MP4 · Remux rápido (sem recodificar)", "mp4", false, true, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_cut_silence", "MP4 · Cortar silêncios automático (Beta)", "mp4", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mov_prores", "MOV · ProRes 422 (Resolve / Premiere)", "mov", false, false, false, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_mkv", "MKV · H.264 / AAC", "mkv", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_webm", "WEBM · VP9 / Opus (web)", "webm", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_avi", "AVI · MPEG-4", "avi", false, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_gif", "GIF animado (paleta otimizada)", "gif", false, false, true, false, false));
+
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ca", "── EXTRAIR ÁUDIO ──", "", true, false, false, false, true));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_mp3", "MP3 · 320 kbps", "mp3", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_wav", "WAV · PCM 16-bit (edição)", "wav", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_flac", "FLAC · Lossless", "flac", true, false, false, false, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_m4a", "M4A · AAC 256 kbps", "m4a", true, false, false, false, false));
+                _cmbConvFormat.SelectedIndex = 1;
+            }
             UpdateConvertControlStates();
         }
 
@@ -481,12 +621,68 @@ namespace YtDlpSimple
             string[] dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (dropped == null || dropped.Length == 0) return;
 
+            // If user is already on Arquivos tab, add dropped files/folders there directly
+            if (_activeTab == ActiveTab.Files)
+            {
+                int addedFilesTab = 0;
+                foreach (string path in dropped)
+                {
+                    if ((File.Exists(path) || Directory.Exists(path)) && !_filesInputList.Contains(path))
+                    {
+                        _filesInputList.Add(path);
+                        addedFilesTab++;
+                    }
+                }
+                if (addedFilesTab > 0)
+                {
+                    AutoAdjustFilesModeFromInputs();
+                    UpdateFilesInputSummary();
+                    SetStatus(addedFilesTab == 1 ? "Item carregado em Arquivos." : (addedFilesTab + " itens carregados em Arquivos."), false);
+                }
+                return;
+            }
+
             // Dropping a local folder sends it straight to the Drive tab (PC -> Drive upload)
             if (dropped.Length == 1 && Directory.Exists(dropped[0]))
             {
                 SwitchTab(ActiveTab.Drive);
                 _txtDriveUrl.Text = dropped[0];
                 SetStatus("Pasta local carregada na Origem. Cole o link de destino do Drive para enviar.", false);
+                return;
+            }
+
+            // Smart routing: PDFs and archives (.zip, .7z, .rar, .tar.gz, .iso) go straight to Arquivos
+            bool allPdf = true;
+            bool anyArchive = false;
+            int validFiles = 0;
+            foreach (string path in dropped)
+            {
+                if (!File.Exists(path)) continue;
+                validFiles++;
+                string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+                if (ext != ".pdf") allPdf = false;
+                if (ToolManager.IsArchiveFile(path)) anyArchive = true;
+            }
+            if (validFiles > 0 && (allPdf || anyArchive))
+            {
+                int addedFiles = 0;
+                foreach (string path in dropped)
+                {
+                    if (File.Exists(path) && !_filesInputList.Contains(path))
+                    {
+                        _filesInputList.Add(path);
+                        addedFiles++;
+                    }
+                }
+                if (addedFiles > 0)
+                {
+                    SwitchTab(ActiveTab.Files);
+                    AutoAdjustFilesModeFromInputs();
+                    UpdateFilesInputSummary();
+                    SetStatus(allPdf
+                        ? (addedFiles == 1 ? "PDF carregado em Arquivos." : (addedFiles + " PDFs carregados em Arquivos."))
+                        : (addedFiles == 1 ? "Arquivo compactado carregado em Arquivos." : (addedFiles + " arquivos carregados em Arquivos.")), false);
+                }
                 return;
             }
 
@@ -503,7 +699,7 @@ namespace YtDlpSimple
             {
                 SwitchTab(ActiveTab.Convert);
                 UpdateConvertFilesSummary();
-                SetStatus(added == 1 ? "Arquivo carregado para conversão." : (added + " arquivos carregados para conversão."), false);
+                SetStatus(added == 1 ? "Arquivo carregado em Mídia." : (added + " arquivos carregados em Mídia."), false);
             }
         }
 
@@ -533,19 +729,28 @@ namespace YtDlpSimple
             {
                 _txtConvFiles.Text = "";
                 _btnConvert.Text = "CONVERTER ARQUIVO";
-            }
-            else if (_convInputFiles.Count == 1)
-            {
-                _txtConvFiles.Text = _convInputFiles[0];
-                _btnConvert.Text = "CONVERTER ARQUIVO";
+                if (_convInputKind != "video") PopulateConvertFormatsForKind("video");
                 ProbeFirstConvertFileDuration();
+                return;
+            }
+
+            string first = _convInputFiles[0];
+            string detectedKind = first.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase) ? "cbz"
+                : (ToolManager.IsImageFile(first) ? "image"
+                : (ToolManager.IsAudioFile(first) ? "audio" : "video"));
+            if (detectedKind != _convInputKind) PopulateConvertFormatsForKind(detectedKind);
+
+            if (_convInputFiles.Count == 1)
+            {
+                _txtConvFiles.Text = first;
+                _btnConvert.Text = detectedKind == "image" ? "OTIMIZAR / CONVERTER IMAGEM" : "CONVERTER ARQUIVO";
             }
             else
             {
-                _txtConvFiles.Text = string.Format("{0} arquivos na fila ({1}, ...)", _convInputFiles.Count, Path.GetFileName(_convInputFiles[0]));
+                _txtConvFiles.Text = string.Format("{0} arquivos na fila ({1}, ...)", _convInputFiles.Count, Path.GetFileName(first));
                 _btnConvert.Text = string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count);
-                ProbeFirstConvertFileDuration();
             }
+            ProbeFirstConvertFileDuration();
         }
 
         private void StartConvert()
@@ -568,13 +773,22 @@ namespace YtDlpSimple
                 catch (Exception ex) { SetStatus("Pasta inválida: " + ex.Message, true); return; }
             }
 
-            if (!EnsureToolsReadyOrPrompt(false, true, delegate { StartConvert(); })) return;
+            ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
+            if (fmt == null || fmt.IsSeparator) return;
+
+            bool isUpscale = (fmt.Key == "i_upscale_2x" || fmt.Key == "i_upscale_4x");
+            if (isUpscale)
+            {
+                if (!EnsureSingleToolReadyOrPrompt("realesrgan", delegate { StartConvert(); })) return;
+            }
+            else
+            {
+                if (!EnsureToolsReadyOrPrompt(false, true, delegate { StartConvert(); })) return;
+            }
 
             SaveConfig();
 
             List<string> filesSnapshot = new List<string>(_convInputFiles);
-            ConvertFormatPreset fmt = _cmbConvFormat.SelectedItem as ConvertFormatPreset;
-            if (fmt == null || fmt.IsSeparator) return;
 
             string qualKey = _convQualityKey;
             string resKey = GetSelectedOptionKey(_cmbConvRes);
@@ -685,7 +899,36 @@ namespace YtDlpSimple
                     job.TargetSizeMb = targetMb;
 
                     int exitCode = -1;
-                    if (targetMb > 0)
+                    if (isUpscale)
+                    {
+                        int scale = (fmt.Key == "i_upscale_2x") ? 2 : 4;
+                        string esrganExe = ToolManager.GetRealEsrganPath();
+                        string uArgs = ToolManager.BuildRealEsrganArguments(inFile, outFile, scale);
+                        RunOnUi(delegate
+                        {
+                            AppendLog("> realesrgan-ncnn-vulkan " + uArgs);
+                            _progressBar.Indeterminate = true;
+                            SetStatus(prefix + "Upscale IA " + scale + "x: " + Path.GetFileName(inFile) + "...", false);
+                        });
+                        try
+                        {
+                            exitCode = RunToolProcess(esrganExe, uArgs,
+                                delegate(string line) { RunOnUi(delegate { AppendLog(line); }); },
+                                delegate(string line)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(line)) lastError = line.Trim();
+                                    RunOnUi(delegate { AppendLog(line); });
+                                });
+                        }
+                        catch (Exception ex) { lastError = ex.Message; }
+                    }
+                    else if (fmt.Key == "v_cut_silence")
+                    {
+                        string silErr;
+                        exitCode = CutSilenceWithFfmpeg(inFile, outFile, prefix, out silErr);
+                        if (!string.IsNullOrEmpty(silErr)) lastError = silErr;
+                    }
+                    else if (targetMb > 0)
                     {
                         string passErr;
                         exitCode = RunFfmpegTwoPassTargetSize(job, prefix, out passErr);
@@ -746,7 +989,11 @@ namespace YtDlpSimple
                     {
                         succeeded++;
                         string sizeNote = FormatFileSavingsNote(inFile, outFile);
-                        RunOnUi(delegate { AppendLog("Salvo: " + outFile + sizeNote); });
+                        RunOnUi(delegate
+                        {
+                            AppendLog("Salvo: " + outFile + sizeNote);
+                            if (!string.IsNullOrEmpty(sizeNote)) UpdateConvertOutputPreview("✓" + sizeNote);
+                        });
                     }
                     else if (_cancelRequested)
                     {
@@ -994,6 +1241,117 @@ namespace YtDlpSimple
             finally
             {
                 try { if (Directory.Exists(workDir)) Directory.Delete(workDir, true); } catch { }
+            }
+        }
+
+        private int CutSilenceWithFfmpeg(string inFile, string outFile, string prefix, out string lastError)
+        {
+            lastError = "";
+            string ffmpegExe = ToolManager.GetFfmpegPath();
+            double totalDur = ToolManager.ProbeDurationSeconds(inFile);
+            if (totalDur <= 0.5) { lastError = "Não foi possível detectar a duração do vídeo."; return -1; }
+
+            RunOnUi(delegate
+            {
+                _progressBar.Indeterminate = true;
+                SetStatus(prefix + "Detectando silêncios no áudio...", false);
+                AppendLog("> ffmpeg silencedetect (-32dB / 0.6s) em " + Path.GetFileName(inFile));
+            });
+
+            List<double> silStarts = new List<double>();
+            List<double> silEnds = new List<double>();
+            Regex rxStart = new Regex(@"silence_start:\s*([0-9.]+)", RegexOptions.IgnoreCase);
+            Regex rxEnd = new Regex(@"silence_end:\s*([0-9.]+)", RegexOptions.IgnoreCase);
+
+            int detectExit = RunToolProcess(ffmpegExe,
+                "-hide_banner -i " + ToolManager.QuoteArg(inFile) + " -af silencedetect=noise=-32dB:d=0.6 -f null NUL",
+                null,
+                delegate(string line)
+                {
+                    Match ms = rxStart.Match(line);
+                    double v;
+                    if (ms.Success && double.TryParse(ms.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out v)) silStarts.Add(v);
+                    Match me = rxEnd.Match(line);
+                    if (me.Success && double.TryParse(me.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out v)) silEnds.Add(v);
+                });
+
+            if (_cancelRequested) return -1;
+            if (detectExit != 0 || silStarts.Count == 0)
+            {
+                lastError = (silStarts.Count == 0) ? "Nenhum trecho de silêncio detectado neste arquivo." : "Falha ao analisar áudio.";
+                return -1;
+            }
+
+            List<string> betweenExprs = new List<string>();
+            double cursor = 0.0;
+            double keptSec = 0.0;
+            double pad = 0.12;
+            for (int i = 0; i < silStarts.Count; i++)
+            {
+                double sStart = Math.Min(totalDur, silStarts[i] + pad);
+                double sEnd = (i < silEnds.Count) ? Math.Max(0.0, silEnds[i] - pad) : totalDur;
+                if (sStart > cursor + 0.05)
+                {
+                    betweenExprs.Add(string.Format(CultureInfo.InvariantCulture, "between(t,{0:0.###},{1:0.###})", cursor, sStart));
+                    keptSec += (sStart - cursor);
+                }
+                if (sEnd > cursor) cursor = sEnd;
+            }
+            if (totalDur > cursor + 0.05)
+            {
+                betweenExprs.Add(string.Format(CultureInfo.InvariantCulture, "between(t,{0:0.###},{1:0.###})", cursor, totalDur));
+                keptSec += (totalDur - cursor);
+            }
+            if (betweenExprs.Count == 0) { lastError = "O vídeo inteiro parece estar em silêncio."; return -1; }
+
+            double removedSec = Math.Max(0.0, totalDur - keptSec);
+            string sel = string.Join("+", betweenExprs.ToArray());
+            string filterScriptPath = Path.Combine(Path.GetTempPath(), "sato_sil_" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                string fc = "[0:v]select='" + sel + "',setpts=N/FRAME_RATE/TB[v];[0:a]aselect='" + sel + "',asetpts=N/SR/TB[a]";
+                File.WriteAllText(filterScriptPath, fc, new UTF8Encoding(false));
+                string cutArgs = "-y -hide_banner -loglevel error -progress pipe:1 -nostats -i " + ToolManager.QuoteArg(inFile)
+                    + " -filter_complex_script " + ToolManager.QuoteArg(filterScriptPath)
+                    + " -map \"[v]\" -map \"[a]\" -c:v libx264 -preset medium -crf 21 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart "
+                    + ToolManager.QuoteArg(outFile);
+
+                RunOnUi(delegate
+                {
+                    AppendLog(string.Format(CultureInfo.InvariantCulture, "✓ {0} pausas encontradas (~{1:0.0}s removidos). Exportando...", silStarts.Count, removedSec));
+                    SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Cortando {1:0.0}s de silêncio...", prefix, removedSec), false);
+                });
+
+                string errLine = "";
+                int ec = RunToolProcess(ffmpegExe, cutArgs,
+                    delegate(string line)
+                    {
+                        if (line.StartsWith("out_time_us=") && keptSec > 0)
+                        {
+                            long us;
+                            if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
+                            {
+                                double pct = Math.Min(99.5, (us / 1000000.0) / keptSec * 100.0);
+                                RunOnUi(delegate
+                                {
+                                    _progressBar.Indeterminate = false;
+                                    _progressBar.Value = pct;
+                                    SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Cortando silêncios {1:0.0}%", prefix, pct), false);
+                                });
+                            }
+                        }
+                    },
+                    delegate(string line)
+                    {
+                        if (!string.IsNullOrWhiteSpace(line)) errLine = line.Trim();
+                        RunOnUi(delegate { AppendLog(line); });
+                    });
+                if (!string.IsNullOrEmpty(errLine)) lastError = errLine;
+                return ec;
+            }
+            finally
+            {
+                try { if (File.Exists(filterScriptPath)) File.Delete(filterScriptPath); } catch { }
             }
         }
 

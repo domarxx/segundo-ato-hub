@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("3.5.0.0")]
-[assembly: AssemblyFileVersion("3.5.0.0")]
+[assembly: AssemblyVersion("4.0.0.0")]
+[assembly: AssemblyFileVersion("4.0.0.0")]
 
 namespace YtDlpSimple
 {
@@ -87,7 +87,7 @@ namespace YtDlpSimple
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWCP_ROUND = 2;
 
-        private enum ActiveTab { Download, Convert, Drive }
+        private enum ActiveTab { Download, Convert, Files, Drive, Adobe }
 
         private Bitmap _backdropBitmap;
         private ToolTip _tip;
@@ -95,8 +95,12 @@ namespace YtDlpSimple
         // Header & Tabs
         private BrandHeader _header;
         private ElasticSegmentedControl _segmentedTabs;
+        private readonly List<ActiveTab> _visibleTabs = new List<ActiveTab>();
+        private readonly List<string> _hiddenTabKeys = new List<string>();
+        private bool _hasCustomTabPrefs = false;
         private PillButton _btnAppUpdate;
         private IconButton _btnUpdateYtDlp;
+        private IconButton _btnSettings;
         private GlassPanel _mainCard;
 
         // Shared footer
@@ -246,29 +250,39 @@ namespace YtDlpSimple
 
             // CRM Elastic Segmented Control (exact replica of CrmElasticSegmented.tsx)
             int navY = S(64);
-            _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Converter", "Drive" });
+            _segmentedTabs = new ElasticSegmentedControl(new string[] { "Baixar", "Mídia", "Arquivos", "Drive", "Adobe" });
             _segmentedTabs.Location = new Point(margin, navY);
-            _segmentedTabs.Size = new Size(S(348), S(35));
+            _segmentedTabs.Size = new Size(S(500), S(35));
             _segmentedTabs.SelectedIndexChanged += delegate
             {
-                ActiveTab next = (_segmentedTabs.SelectedIndex == 0) ? ActiveTab.Download
-                    : (_segmentedTabs.SelectedIndex == 1 ? ActiveTab.Convert : ActiveTab.Drive);
-                if (next != _activeTab) ApplyTabVisibility(next);
+                int idx = _segmentedTabs.SelectedIndex;
+                if (idx >= 0 && idx < _visibleTabs.Count)
+                {
+                    ActiveTab next = _visibleTabs[idx];
+                    if (next != _activeTab) ApplyTabVisibility(next);
+                }
             };
             Controls.Add(_segmentedTabs);
+
+            _btnSettings = new IconButton(IconKind.Gear, "Configurações, pacotes e abas");
+            _btnSettings.IsGhost = true;
+            _btnSettings.Size = new Size(S(32), S(32));
+            _btnSettings.Location = new Point(margin + cardW - _btnSettings.Width, navY + S(1));
+            _btnSettings.Click += delegate { OpenSettingsDialog(); };
+            Controls.Add(_btnSettings);
 
             _btnUpdateYtDlp = new IconButton(IconKind.Refresh, "Atualizar motores instalados");
             _btnUpdateYtDlp.IsGhost = true;
             _btnUpdateYtDlp.Size = new Size(S(32), S(32));
-            _btnUpdateYtDlp.Location = new Point(margin + cardW - _btnUpdateYtDlp.Width, navY + S(1));
+            _btnUpdateYtDlp.Location = new Point(_btnSettings.Left - _btnUpdateYtDlp.Width - S(4), navY + S(1));
             _btnUpdateYtDlp.Click += delegate { RunAllToolsUpdate(); };
             Controls.Add(_btnUpdateYtDlp);
 
             _btnAppUpdate = new PillButton();
             _btnAppUpdate.Text = "Nova versão";
             _btnAppUpdate.ButtonStyle = PillButtonStyle.Accent;
-            _btnAppUpdate.Size = new Size(S(112), S(28));
-            _btnAppUpdate.Location = new Point(_btnUpdateYtDlp.Left - _btnAppUpdate.Width - S(8), navY + S(3));
+            _btnAppUpdate.Size = new Size(S(102), S(28));
+            _btnAppUpdate.Location = new Point(_btnUpdateYtDlp.Left - _btnAppUpdate.Width - S(6), navY + S(3));
             _btnAppUpdate.Visible = false;
             _btnAppUpdate.Click += delegate { ShowUpdatePromptIfAvailable(); };
             Controls.Add(_btnAppUpdate);
@@ -277,6 +291,7 @@ namespace YtDlpSimple
             _tip.InitialDelay = 250;
             _tip.AutoPopDelay = 16000;
             _tip.ReshowDelay = 120;
+            _tip.SetToolTip(_btnSettings, "Configurações: gerenciar/desinstalar pacotes sob demanda e ocultar abas");
             _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar todos os motores instalados (yt-dlp, rclone e gallery-dl)");
             _tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
@@ -291,7 +306,9 @@ namespace YtDlpSimple
             // Build tab containers inside _mainCard
             BuildDownloadTab(cardPad, contentW, gap, _tip);
             BuildConvertTab(cardPad, contentW, gap, _tip);
+            BuildFilesTab(cardPad, contentW, gap, _tip);
             BuildDriveTab(cardPad, contentW, gap, _tip);
+            BuildAdobeTab(cardPad, contentW, gap, _tip);
 
             // Shared Footer
             _progressBar = new CleanProgressBar();
@@ -326,7 +343,7 @@ namespace YtDlpSimple
 
             ClientSize = new Size(fullW, S(460));
             ResumeLayout(true);
-            ReflowLayout();
+            RebuildVisibleTabs();
 
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
@@ -347,25 +364,125 @@ namespace YtDlpSimple
             };
         }
 
+        private static string GetTabKey(ActiveTab tab)
+        {
+            if (tab == ActiveTab.Convert) return "midia";
+            if (tab == ActiveTab.Files) return "arquivos";
+            if (tab == ActiveTab.Drive) return "drive";
+            if (tab == ActiveTab.Adobe) return "adobe";
+            return "baixar";
+        }
+
+        private static string GetTabLabel(ActiveTab tab)
+        {
+            if (tab == ActiveTab.Convert) return "Mídia";
+            if (tab == ActiveTab.Files) return "Arquivos";
+            if (tab == ActiveTab.Drive) return "Drive";
+            if (tab == ActiveTab.Adobe) return "Adobe";
+            return "Baixar";
+        }
+
+        private void RebuildVisibleTabs()
+        {
+            ActiveTab[] all = new ActiveTab[] { ActiveTab.Download, ActiveTab.Convert, ActiveTab.Files, ActiveTab.Drive, ActiveTab.Adobe };
+            _visibleTabs.Clear();
+            List<string> labels = new List<string>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (!_hiddenTabKeys.Contains(GetTabKey(all[i])))
+                {
+                    _visibleTabs.Add(all[i]);
+                    labels.Add(GetTabLabel(all[i]));
+                }
+            }
+            if (_visibleTabs.Count == 0)
+            {
+                _visibleTabs.Add(ActiveTab.Download);
+                labels.Add("Baixar");
+            }
+
+            int activeIdx = _visibleTabs.IndexOf(_activeTab);
+            if (activeIdx < 0)
+            {
+                activeIdx = 0;
+                _activeTab = _visibleTabs[0];
+            }
+
+            int maxSegW = (_btnAppUpdate != null && _btnAppUpdate.Visible)
+                ? (_btnAppUpdate.Left - _segmentedTabs.Left - S(8))
+                : (_btnUpdateYtDlp.Left - _segmentedTabs.Left - S(8));
+            int segW = Math.Min(maxSegW, Math.Max(S(120), _visibleTabs.Count * S(98)));
+            _segmentedTabs.Width = segW;
+            _segmentedTabs.SetLabels(labels.ToArray(), activeIdx);
+
+            _panelDownload.Visible = (_activeTab == ActiveTab.Download);
+            _panelConvert.Visible = (_activeTab == ActiveTab.Convert);
+            _panelFiles.Visible = (_activeTab == ActiveTab.Files);
+            _panelDrive.Visible = (_activeTab == ActiveTab.Drive);
+            _panelAdobe.Visible = (_activeTab == ActiveTab.Adobe);
+            ReflowLayout();
+        }
+
+        private void OpenSettingsDialog()
+        {
+            if (_isBusy) return;
+            List<string> keys = new List<string>(new string[] { "baixar", "midia", "arquivos", "drive", "adobe" });
+            List<string> labels = new List<string>(new string[] { "Baixar", "Mídia", "Arquivos", "Drive", "Adobe" });
+            using (SettingsForm dlg = new SettingsForm(keys, labels, _hiddenTabKeys))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _hasCustomTabPrefs = true;
+                    _hiddenTabKeys.Clear();
+                    _hiddenTabKeys.AddRange(dlg.HiddenTabsResult);
+                    RebuildVisibleTabs();
+                    SaveConfig();
+                    if (dlg.PackagesChanged)
+                    {
+                        UpdateDriveAccountUi();
+                        SetStatus("Configurações e pacotes atualizados.", false);
+                    }
+                }
+                else if (dlg.PackagesChanged)
+                {
+                    UpdateDriveAccountUi();
+                    SetStatus("Pacote desinstalado com sucesso.", false);
+                }
+            }
+        }
+
         private void SwitchTab(ActiveTab tab)
         {
             if (_isBusy) return;
-            _segmentedTabs.SelectedIndex = (tab == ActiveTab.Download) ? 0 : (tab == ActiveTab.Convert ? 1 : 2);
+            int idx = _visibleTabs.IndexOf(tab);
+            if (idx < 0)
+            {
+                _hiddenTabKeys.Remove(GetTabKey(tab));
+                RebuildVisibleTabs();
+                idx = _visibleTabs.IndexOf(tab);
+            }
+            if (idx >= 0) _segmentedTabs.SelectedIndex = idx;
             ApplyTabVisibility(tab);
         }
 
         private void ApplyTabVisibility(ActiveTab tab)
         {
-            if (_activeTab == tab) return;
+            if (_activeTab == tab && _panelDownload.Visible == (tab == ActiveTab.Download)) return;
             SuspendLayout();
             _activeTab = tab;
             _panelDownload.Visible = (tab == ActiveTab.Download);
             _panelConvert.Visible = (tab == ActiveTab.Convert);
+            _panelFiles.Visible = (tab == ActiveTab.Files);
             _panelDrive.Visible = (tab == ActiveTab.Drive);
+            _panelAdobe.Visible = (tab == ActiveTab.Adobe);
             if (tab == ActiveTab.Drive)
             {
                 UpdateDriveAccountUi();
                 if (string.IsNullOrEmpty(_connectedDriveEmail)) RefreshDriveEmailAsync();
+            }
+            else if (tab == ActiveTab.Adobe)
+            {
+                RefreshAdobeHostUi();
             }
             ReflowLayout();
             ResumeLayout(false);
@@ -383,6 +500,11 @@ namespace YtDlpSimple
 
             // Reflow Download Tab
             int dy = 0;
+            _chipDlModeVideo.Location = new Point(0, dy);
+            _chipDlModeImages.Location = new Point(_chipDlModeVideo.Right + S(6), dy);
+            _chipDlModeDirect.Location = new Point(_chipDlModeImages.Right + S(6), dy);
+            dy += S(38);
+
             _lblUrl.Location = new Point(0, dy);
             dy += S(20);
 
@@ -426,13 +548,41 @@ namespace YtDlpSimple
             _btnBrowse.Location = new Point(_txtFolder.Right + gap, dy);
             dy += _txtFolder.Height + S(14);
 
-            _lblFormat.Location = new Point(0, dy);
-            _lblQuality.Location = new Point(formatW + halfGap, dy);
-            dy += S(20);
-            _cmbFormat.Location = new Point(0, dy);
-            _cmbQuality.Location = new Point(formatW + halfGap, dy);
-            dy += _cmbFormat.Height + S(10);
+            bool isDirect = (_downloadMode == DownloadMode.DirectTorrent);
+            bool isImages = (_downloadMode == DownloadMode.Images);
+            _lblFormat.Visible = !isDirect;
+            _cmbFormat.Visible = !isDirect;
+            _lblQuality.Visible = !isDirect && !isImages;
+            _cmbQuality.Visible = !isDirect && !isImages;
+            _lblDlDirectHint.Visible = isDirect;
 
+            if (isDirect)
+            {
+                _lblDlDirectHint.Location = new Point(0, dy);
+                dy += S(28);
+            }
+            else if (isImages)
+            {
+                _lblFormat.Location = new Point(0, dy);
+                _lblFormat.Width = contentW;
+                dy += S(20);
+                _cmbFormat.Location = new Point(0, dy);
+                _cmbFormat.Width = contentW;
+                dy += _cmbFormat.Height + S(10);
+            }
+            else
+            {
+                _lblFormat.Location = new Point(0, dy);
+                _lblFormat.Width = formatW;
+                _lblQuality.Location = new Point(formatW + halfGap, dy);
+                dy += S(20);
+                _cmbFormat.Location = new Point(0, dy);
+                _cmbFormat.Width = formatW;
+                _cmbQuality.Location = new Point(formatW + halfGap, dy);
+                dy += _cmbFormat.Height + S(10);
+            }
+
+            _chkPlaylist.Visible = !isDirect && !isImages;
             _chkPlaylist.Location = new Point(0, dy + S(4));
             _btnToggleAdvanced.Location = new Point(contentW - _btnToggleAdvanced.Width, dy);
             _lblAdvancedHint.Location = new Point(_btnToggleAdvanced.Left - _lblAdvancedHint.Width - S(4), dy + S(4));
@@ -456,7 +606,9 @@ namespace YtDlpSimple
 
             // Size main CRM Glass Card tightly around active tab
             GlassPanel activePanel = (_activeTab == ActiveTab.Download) ? _panelDownload
-                : (_activeTab == ActiveTab.Convert ? _panelConvert : _panelDrive);
+                : (_activeTab == ActiveTab.Convert ? _panelConvert
+                : (_activeTab == ActiveTab.Files ? _panelFiles
+                : (_activeTab == ActiveTab.Drive ? _panelDrive : _panelAdobe)));
             _mainCard.Height = activePanel.Height + (cardPad * 2);
 
             // Position Shared Footer below main CRM card
@@ -558,6 +710,20 @@ namespace YtDlpSimple
                         {
                             _selectedCloud = ToolManager.ParseCloudKey(val);
                         }
+                        else if (key == "hidden_tabs")
+                        {
+                            _hasCustomTabPrefs = true;
+                            _hiddenTabKeys.Clear();
+                            foreach (string part in val.Split(','))
+                            {
+                                string tk = part.Trim().ToLowerInvariant();
+                                if (!string.IsNullOrEmpty(tk) && !_hiddenTabKeys.Contains(tk)) _hiddenTabKeys.Add(tk);
+                            }
+                        }
+                        else if (key == "ae_path" && !string.IsNullOrEmpty(val))
+                        {
+                            _customAfterEffectsPath = val;
+                        }
                         else if (key == "win_x")
                         {
                             int xVal;
@@ -591,6 +757,13 @@ namespace YtDlpSimple
             UpdateDownloadFormatControlStates();
             LoadDriveHistory();
             SelectCloudProvider(_selectedCloud, false);
+            RefreshAdobeHostUi();
+            // Auto-hide Adobe tab when no supported Adobe host is detected (unless user customized tabs)
+            if (!_hasCustomTabPrefs && string.IsNullOrEmpty(_detectedAfterEffectsPath) && !_hiddenTabKeys.Contains("adobe"))
+            {
+                _hiddenTabKeys.Add("adobe");
+            }
+            RebuildVisibleTabs();
         }
 
         private static bool IsWindowPositionVisible(int x, int y)
@@ -623,6 +796,8 @@ namespace YtDlpSimple
                 if (!string.IsNullOrEmpty(localDriveToSave)) sb.AppendLine("drive_folder=" + localDriveToSave);
                 if (!string.IsNullOrEmpty(_connectedDriveEmail)) sb.AppendLine("drive_email=" + _connectedDriveEmail);
                 sb.AppendLine("drive_cloud=" + ToolManager.GetCloudKey(_selectedCloud));
+                if (_hasCustomTabPrefs) sb.AppendLine("hidden_tabs=" + string.Join(",", _hiddenTabKeys.ToArray()));
+                if (!string.IsNullOrEmpty(_customAfterEffectsPath)) sb.AppendLine("ae_path=" + _customAfterEffectsPath);
                 sb.AppendLine("format=" + fmtKey);
                 if (WindowState == FormWindowState.Normal && IsWindowPositionVisible(Location.X, Location.Y))
                 {
@@ -646,6 +821,7 @@ namespace YtDlpSimple
                     _availableUpdate = update;
                     _btnAppUpdate.Text = "Nova " + update.TagName;
                     _btnAppUpdate.Visible = true;
+                    RebuildVisibleTabs();
 
                     if (!_isBusy)
                     {
@@ -760,6 +936,126 @@ namespace YtDlpSimple
                     }
                 });
             });
+        }
+
+        private bool EnsureSingleToolReadyOrPrompt(string toolKey, Action onReadyAfterInstall)
+        {
+            bool installed = (toolKey == "aria2" && !string.IsNullOrEmpty(ToolManager.GetAria2Path()))
+                || (toolKey == "realesrgan" && !string.IsNullOrEmpty(ToolManager.GetRealEsrganPath()))
+                || (toolKey == "7zip" && !string.IsNullOrEmpty(ToolManager.GetSevenZipPath()))
+                || (toolKey == "pdfcpu" && !string.IsNullOrEmpty(ToolManager.GetPdfCpuPath()));
+            if (installed) return true;
+            if (_isBusy) return false;
+
+            using (DependencyPromptForm dlg = new DependencyPromptForm(new string[] { toolKey }, ToolManager.LocalBinDir))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                {
+                    _header.SetBadge("PENDENTE", BrandTheme.Accent);
+                    SetStatus("Instalação cancelada. O componente é necessário para continuar.", true);
+                    return false;
+                }
+            }
+
+            BeginBusyState("INSTALANDO", true, true);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string errorMsg = null;
+                try
+                {
+                    if (!Directory.Exists(ToolManager.LocalBinDir)) Directory.CreateDirectory(ToolManager.LocalBinDir);
+                    if (toolKey == "aria2")
+                    {
+                        string tmpZip = Path.Combine(ToolManager.LocalBinDir, "aria2.zip.part");
+                        RunOnUi(delegate { AppendLog("> Baixando aria2c de " + ToolManager.Aria2DownloadUrl); SetStatus("Baixando aria2c oficial...", false); });
+                        DownloadFileWithProgress(ToolManager.Aria2DownloadUrl, tmpZip, "Baixando aria2c");
+                        if (!_cancelRequested)
+                        {
+                            ExtractSingleExeFromZip(tmpZip, "aria2c.exe", ToolManager.LocalBinDir);
+                            try { File.Delete(tmpZip); } catch { }
+                        }
+                        else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+                    else if (toolKey == "realesrgan")
+                    {
+                        string tmpZip = Path.Combine(ToolManager.LocalBinDir, "realesrgan.zip.part");
+                        RunOnUi(delegate { AppendLog("> Baixando Real-ESRGAN de " + ToolManager.RealEsrganDownloadUrl); SetStatus("Baixando Real-ESRGAN oficial (~40 MB)...", false); });
+                        DownloadFileWithProgress(ToolManager.RealEsrganDownloadUrl, tmpZip, "Baixando Real-ESRGAN");
+                        if (!_cancelRequested)
+                        {
+                            RunOnUi(delegate { _progressBar.Indeterminate = true; SetStatus("Extraindo Real-ESRGAN e modelos IA...", false); });
+                            if (!Directory.Exists(ToolManager.RealEsrganDir)) Directory.CreateDirectory(ToolManager.RealEsrganDir);
+                            using (ZipArchive arch = ZipFile.OpenRead(tmpZip))
+                            {
+                                foreach (ZipArchiveEntry entry in arch.Entries)
+                                {
+                                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                                    string destPath = Path.Combine(ToolManager.RealEsrganDir, entry.FullName.Replace('/', '\\'));
+                                    string parent = Path.GetDirectoryName(destPath);
+                                    if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+                                    entry.ExtractToFile(destPath, true);
+                                }
+                            }
+                            try { File.Delete(tmpZip); } catch { }
+                        }
+                        else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+                    else if (toolKey == "7zip")
+                    {
+                        string tmp7zr = Path.Combine(ToolManager.LocalBinDir, "7zr.tmp.exe");
+                        string tmpPkg = Path.Combine(ToolManager.LocalBinDir, "7zpkg.tmp.exe");
+                        RunOnUi(delegate { AppendLog("> Baixando 7-Zip oficial (portátil)..."); SetStatus("Baixando 7-Zip CLI oficial (~2 MB)...", false); });
+                        DownloadFileWithProgress(ToolManager.SevenZipRunnerUrl, tmp7zr, "Baixando 7zr");
+                        if (!_cancelRequested) DownloadFileWithProgress(ToolManager.SevenZipPackageUrl, tmpPkg, "Baixando 7-Zip");
+                        if (!_cancelRequested)
+                        {
+                            RunOnUi(delegate { _progressBar.Indeterminate = true; SetStatus("Extraindo 7z.exe e 7z.dll...", false); });
+                            RunToolProcess(tmp7zr, "x " + ToolManager.QuoteArg(tmpPkg) + " -o" + ToolManager.QuoteArg(ToolManager.LocalBinDir) + " -y 7z.exe 7z.dll", null, null);
+                        }
+                        try { if (File.Exists(tmp7zr)) File.Delete(tmp7zr); } catch { }
+                        try { if (File.Exists(tmpPkg)) File.Delete(tmpPkg); } catch { }
+                    }
+                    else if (toolKey == "pdfcpu")
+                    {
+                        string tmpZip = Path.Combine(ToolManager.LocalBinDir, "pdfcpu.zip.part");
+                        RunOnUi(delegate { AppendLog("> Baixando pdfcpu de " + ToolManager.PdfCpuDownloadUrl); SetStatus("Baixando pdfcpu oficial (~7 MB)...", false); });
+                        DownloadFileWithProgress(ToolManager.PdfCpuDownloadUrl, tmpZip, "Baixando pdfcpu");
+                        if (!_cancelRequested)
+                        {
+                            ExtractSingleExeFromZip(tmpZip, "pdfcpu.exe", ToolManager.LocalBinDir);
+                            try { File.Delete(tmpZip); } catch { }
+                        }
+                        else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+                }
+                catch (Exception ex) { if (!_cancelRequested) errorMsg = ex.Message; }
+                finally { lock (_procLock) { _activeWebClient = null; } }
+
+                RunOnUi(delegate
+                {
+                    EndBusyState();
+                    if (_cancelRequested) { _progressBar.Value = 0; _header.SetBadge("CANCELADO", BrandTheme.MutedForeground); SetStatus("Instalação cancelada.", false); }
+                    else if (errorMsg != null) { _progressBar.Value = 0; _header.SetBadge("ERRO", BrandTheme.Accent); SetStatus("Erro ao instalar: " + errorMsg, true); }
+                    else { _progressBar.Value = 100; _header.SetBadge("PRONTO", BrandTheme.Success); SetStatus("Componente instalado! Iniciando...", false); if (onReadyAfterInstall != null) onReadyAfterInstall(); }
+                });
+            });
+            return false;
+        }
+
+        private static void ExtractSingleExeFromZip(string zipPath, string exeName, string destDir)
+        {
+            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (!string.IsNullOrEmpty(entry.Name) && entry.Name.Equals(exeName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.ExtractToFile(Path.Combine(destDir, exeName), true);
+                        return;
+                    }
+                }
+            }
+            throw new Exception(exeName + " não encontrado no arquivo baixado.");
         }
 
         private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, Action onReadyAfterInstall)
@@ -1129,8 +1425,12 @@ namespace YtDlpSimple
             _segmentedTabs.Enabled = !busy;
             _btnAppUpdate.Enabled = !busy;
             _btnUpdateYtDlp.Enabled = !busy;
+            _btnSettings.Enabled = !busy;
 
             // Download tab
+            _chipDlModeVideo.Enabled = !busy;
+            _chipDlModeImages.Enabled = !busy;
+            _chipDlModeDirect.Enabled = !busy;
             _txtUrl.Enabled = !busy;
             _txtBatchUrls.Enabled = !busy;
             _btnPaste.Enabled = !busy;
@@ -1165,6 +1465,25 @@ namespace YtDlpSimple
             _txtConvTrimEnd.Enabled = !busy;
             _convTrimSlider.Enabled = !busy;
 
+            // Files tab
+            _chipFilesModeArchive.Enabled = !busy;
+            _chipFilesModePdf.Enabled = !busy;
+            _btnFilesPick.Enabled = !busy;
+            _btnFilesPickFolder.Enabled = !busy;
+            _btnFilesClear.Enabled = !busy;
+            _btnFilesSameFolder.Enabled = !busy;
+            _txtFilesOutDir.Enabled = !busy;
+            _btnFilesBrowseOut.Enabled = !busy;
+            _chipArchExtract.Enabled = !busy;
+            _chipArchZip.Enabled = !busy;
+            _chipArch7z.Enabled = !busy;
+            _txtFilesPassword.Enabled = !busy;
+            _chipPdfCompress.Enabled = !busy;
+            _chipPdfMerge.Enabled = !busy;
+            _chipPdfSplit.Enabled = !busy;
+            _chipPdfTrim.Enabled = !busy;
+            _txtPdfPages.Enabled = !busy && (_pdfAction == "trim");
+
             // Drive tab
             _chipCloudGoogle.Enabled = !busy;
             _chipCloudOneDrive.Enabled = !busy;
@@ -1189,6 +1508,15 @@ namespace YtDlpSimple
             _txtDriveBwLimit.Enabled = !busy && !_driveToDriveMode;
             _btnDriveVerify.Enabled = !busy;
 
+            // Adobe tab
+            _btnAdobeBrowse.Enabled = !busy;
+            _btnAdobeDetect.Enabled = !busy;
+            _txtAdobeGap.Enabled = !busy;
+            _txtAdobeFrames.Enabled = !busy;
+            _cmbAdobeTools.Enabled = !busy;
+            _btnAdobeRunTool.Enabled = !busy;
+            for (int i = 0; i < _adobeActionButtons.Count; i++) _adobeActionButtons[i].Enabled = !busy;
+
             if (canCancel)
             {
                 _btnDownload.Enabled = true;
@@ -1200,6 +1528,9 @@ namespace YtDlpSimple
                 _btnDriveDownload.Enabled = true;
                 _btnDriveDownload.Text = "CANCELAR";
                 _btnDriveDownload.ButtonStyle = PillButtonStyle.OutlineDanger;
+                _btnFilesRun.Enabled = true;
+                _btnFilesRun.Text = "CANCELAR";
+                _btnFilesRun.ButtonStyle = PillButtonStyle.OutlineDanger;
             }
             else
             {
@@ -1209,10 +1540,9 @@ namespace YtDlpSimple
                 _btnConvert.Enabled = !busy;
                 _btnConvert.Text = _convInputFiles.Count > 1 ? string.Format("CONVERTER {0} ARQUIVOS", _convInputFiles.Count) : "CONVERTER ARQUIVO";
                 _btnConvert.ButtonStyle = PillButtonStyle.Accent;
+                _btnFilesRun.Enabled = !busy;
+                _btnFilesRun.ButtonStyle = PillButtonStyle.Accent;
                 _btnDriveDownload.Enabled = !busy;
-                _btnDriveDownload.Text = _drivePcToDriveMode
-                    ? "ENVIAR PARA O GOOGLE DRIVE"
-                    : (_driveToDriveMode ? "COPIAR ENTRE PASTAS DO DRIVE" : "COPIAR DO GOOGLE DRIVE");
                 _btnDriveDownload.ButtonStyle = PillButtonStyle.Accent;
             }
 
@@ -1220,6 +1550,7 @@ namespace YtDlpSimple
             {
                 UpdateConvertControlStates();
                 UpdateDownloadFormatControlStates();
+                UpdateFilesActionUi();
                 UpdateDriveModeUi();
             }
         }

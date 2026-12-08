@@ -170,6 +170,10 @@ if (Test-Path $fontFile) {
 if (Test-Path $logoSvgFile) {
     $cscArgs += "/resource:$logoSvgFile,SegundoAto_Negativo.svg"
 }
+$adobeZipFile = Join-Path $assetsDir "hub2ato_host.zip"
+if (Test-Path $adobeZipFile) {
+    $cscArgs += "/resource:$adobeZipFile,hub2ato_host.zip"
+}
 
 $cscArgs += $srcFiles
 

@@ -16,6 +16,12 @@ namespace YtDlpSimple
     {
         // Download tab controls
         private GlassPanel _panelDownload;
+        private enum DownloadMode { VideoAudio, Images, DirectTorrent }
+        private DownloadMode _downloadMode = DownloadMode.VideoAudio;
+        private ChipButton _chipDlModeVideo;
+        private ChipButton _chipDlModeImages;
+        private ChipButton _chipDlModeDirect;
+        private CrispLabel _lblDlDirectHint;
         private CrispLabel _lblUrl;
         private CrispLabel _lblUrlError;
         private StyledTextBox _txtUrl;
@@ -63,6 +69,26 @@ namespace YtDlpSimple
             _panelDownload.Location = new Point(cardPad, cardPad);
             _panelDownload.Width = contentW;
 
+            // Mode selector chips (clear, beginner-friendly — no bloated dropdown)
+            int modeGap = S(6);
+            int modeW = (contentW - (modeGap * 2)) / 3;
+            int modeLastW = contentW - (modeW * 2) - (modeGap * 2);
+            _chipDlModeVideo = CreateDownloadModeChip("Vídeo / Áudio", DownloadMode.VideoAudio, 0, 0, modeW, tip,
+                "Baixar vídeos ou áudios de mais de 1.000 sites (YouTube, Instagram, TikTok, X, Vimeo, SoundCloud...) via yt-dlp.");
+            _chipDlModeImages = CreateDownloadModeChip("Imagens / Galerias", DownloadMode.Images, modeW + modeGap, 0, modeW, tip,
+                "Baixar fotos, carrosséis, portfólios e mangás (Instagram, Pinterest, Behance, ArtStation, Flickr, Reddit...) via gallery-dl.\nPode salvar no formato original, converter para WebP/JPG/PNG ou empacotar em .cbz / .zip.");
+            _chipDlModeDirect = CreateDownloadModeChip("Arquivo / Torrent (Beta)", DownloadMode.DirectTorrent, (modeW + modeGap) * 2, 0, modeLastW, tip,
+                "Baixar arquivos diretos grandes (.zip, .iso, instaladores) ou links Magnet / Torrent via aria2c.\nDivide o arquivo em várias conexões simultâneas para usar a velocidade máxima da internet e retomar se a conexão cair.");
+            _chipDlModeVideo.IsActive = true;
+
+            _lblDlDirectHint = new CrispLabel();
+            _lblDlDirectHint.Font = BrandAssets.CreateBodyFont(8.1f, FontStyle.Regular);
+            _lblDlDirectHint.ForeColor = BrandTheme.MutedForeground;
+            _lblDlDirectHint.Size = new Size(contentW, S(22));
+            _lblDlDirectHint.Text = "● Download acelerado com retomada automática — ideal para arquivos grandes (.zip, .iso) e links Magnet / Torrent.";
+            _lblDlDirectHint.Visible = false;
+            _panelDownload.Controls.Add(_lblDlDirectHint);
+
             _lblUrl = CreateSectionLabel("ORIGEM · LINK DO VÍDEO OU ÁUDIO", 0, 0, contentW);
             _lblUrl.LeadingIcon = LabelIconKind.SourceOut;
             _lblUrl.IconColor = BrandTheme.Accent;
@@ -77,7 +103,12 @@ namespace YtDlpSimple
             _txtUrl.Inner.TextChanged += delegate
             {
                 ClearUrlError();
-                if (!string.IsNullOrEmpty(_loadedStreamsUrl) && _txtUrl.Text.Trim() != _loadedStreamsUrl)
+                string raw = _txtUrl.Text.Trim();
+                if (_downloadMode != DownloadMode.DirectTorrent && ToolManager.IsDirectArchiveOrTorrentUrl(raw))
+                {
+                    SelectDownloadMode(DownloadMode.DirectTorrent);
+                }
+                if (!string.IsNullOrEmpty(_loadedStreamsUrl) && raw != _loadedStreamsUrl)
                 {
                     _loadedStreamsUrl = "";
                     ResetQualityPresets();
@@ -496,41 +527,101 @@ namespace YtDlpSimple
             }
         }
 
-        private void PopulateDownloadPresets()
+        private ChipButton CreateDownloadModeChip(string label, DownloadMode mode, int x, int y, int width, ToolTip tip, string tooltipText)
+        {
+            ChipButton chip = new ChipButton(label);
+            chip.Location = new Point(x, y);
+            chip.Size = new Size(width, S(30));
+            chip.Click += delegate
+            {
+                if (_isBusy) return;
+                SelectDownloadMode(mode);
+            };
+            _panelDownload.Controls.Add(chip);
+            tip.SetToolTip(chip, tooltipText);
+            return chip;
+        }
+
+        private void SelectDownloadMode(DownloadMode mode)
+        {
+            _downloadMode = mode;
+            if (_chipDlModeVideo != null) _chipDlModeVideo.IsActive = (mode == DownloadMode.VideoAudio);
+            if (_chipDlModeImages != null) _chipDlModeImages.IsActive = (mode == DownloadMode.Images);
+            if (_chipDlModeDirect != null) _chipDlModeDirect.IsActive = (mode == DownloadMode.DirectTorrent);
+
+            if (mode == DownloadMode.Images)
+            {
+                _lblUrl.Text = _batchMode ? "ORIGEM · FILA DE GALERIAS" : "ORIGEM · LINK DA IMAGEM OU GALERIA";
+                _txtUrl.Placeholder = "Cole o link do Instagram, Pinterest, Behance, ArtStation, Mangá...";
+                if (!_isBusy) _btnDownload.Text = _batchMode ? "BAIXAR FILA DE IMAGENS" : "BAIXAR IMAGENS";
+            }
+            else if (mode == DownloadMode.DirectTorrent)
+            {
+                _lblUrl.Text = _batchMode ? "ORIGEM · FILA DE ARQUIVOS / TORRENTS" : "ORIGEM · LINK DIRETO OU MAGNET / TORRENT";
+                _txtUrl.Placeholder = "Cole o link direto (.zip, .iso, .exe...) ou link Magnet / .torrent...";
+                if (!_isBusy) _btnDownload.Text = _batchMode ? "BAIXAR FILA ACELERADA" : "BAIXAR ARQUIVO ACELERADO";
+            }
+            else
+            {
+                _lblUrl.Text = _batchMode ? "ORIGEM · FILA DE LINKS" : "ORIGEM · LINK DO VÍDEO OU ÁUDIO";
+                _txtUrl.Placeholder = "Cole o link do YouTube, Instagram, TikTok, X, Vimeo...";
+                if (!_isBusy) _btnDownload.Text = _batchMode ? "BAIXAR FILA" : "BAIXAR ARQUIVO";
+            }
+
+            PopulateDownloadFormatsForMode(mode);
+            UpdateDownloadFormatControlStates();
+            ReflowLayout();
+        }
+
+        private void PopulateDownloadFormatsForMode(DownloadMode mode)
         {
             _cmbFormat.Items.Clear();
-            _cmbFormat.Items.Add(new FormatPreset("sep_v", "── VÍDEO ──", false, "", true));
-            _cmbFormat.Items.Add(new FormatPreset("video_mp4_compat", "MP4 (compatível H.264/AAC)", false,
-                "--merge-output-format mp4 --remux-video mp4 -S vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_best", "Melhor original (sem converter)", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_mp4", "MP4 (qualidade original)", false, "--merge-output-format mp4 --remux-video mp4", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_mkv", "MKV", false, "--merge-output-format mkv --remux-video mkv", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_webm", "WEBM", false, "--merge-output-format webm --remux-video webm", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_mov", "MOV", false, "--merge-output-format mov --remux-video mov", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_avi", "AVI (recodificar)", false, "--recode-video avi", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_flv", "FLV (recodificar)", false, "--recode-video flv", false));
-            _cmbFormat.Items.Add(new FormatPreset("video_gif", "GIF (recodificar)", false, "--recode-video gif", false));
+            if (mode == DownloadMode.Images)
+            {
+                _cmbFormat.Items.Add(new FormatPreset("img_gallery", "Formato original do site (na pasta)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("img_webp", "Converter para WEBP (super leve para web)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("img_jpg", "Converter para JPG (compatível)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("img_png", "Converter para PNG (sem perda)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("img_cbz", "Empacotar como quadrinho / mangá (.cbz)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("img_zip", "Empacotar galeria inteira (.zip)", false, "", false));
+                _cmbFormat.SelectedIndex = 0;
+            }
+            else if (mode == DownloadMode.DirectTorrent)
+            {
+                _cmbFormat.Items.Add(new FormatPreset("dl_aria2", "Arquivo original · Acelerado + Retomada (aria2c)", false, "", false));
+                _cmbFormat.SelectedIndex = 0;
+            }
+            else
+            {
+                _cmbFormat.Items.Add(new FormatPreset("sep_v", "── VÍDEO ──", false, "", true));
+                _cmbFormat.Items.Add(new FormatPreset("video_mp4_compat", "MP4 (compatível H.264/AAC)", false,
+                    "--merge-output-format mp4 --remux-video mp4 -S vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_best", "Melhor original (sem converter)", false, "", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_mp4", "MP4 (qualidade original)", false, "--merge-output-format mp4 --remux-video mp4", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_mkv", "MKV", false, "--merge-output-format mkv --remux-video mkv", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_webm", "WEBM", false, "--merge-output-format webm --remux-video webm", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_mov", "MOV", false, "--merge-output-format mov --remux-video mov", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_avi", "AVI (recodificar)", false, "--recode-video avi", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_flv", "FLV (recodificar)", false, "--recode-video flv", false));
+                _cmbFormat.Items.Add(new FormatPreset("video_gif", "GIF (recodificar)", false, "--recode-video gif", false));
 
-            _cmbFormat.Items.Add(new FormatPreset("sep_a", "── ÁUDIO ──", true, "", true));
-            _cmbFormat.Items.Add(new FormatPreset("audio_mp3", "MP3 (melhor qualidade)", true, "-x --audio-format mp3 --audio-quality 0", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_m4a", "M4A", true, "-x --audio-format m4a --audio-quality 0", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_wav", "WAV (sem compressão)", true, "-x --audio-format wav", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_flac", "FLAC (lossless)", true, "-x --audio-format flac", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_opus", "OPUS", true, "-x --audio-format opus --audio-quality 0", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_aac", "AAC", true, "-x --audio-format aac --audio-quality 0", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_vorbis", "OGG / Vorbis", true, "-x --audio-format vorbis --audio-quality 0", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_alac", "ALAC (Apple lossless)", true, "-x --audio-format alac", false));
-            _cmbFormat.Items.Add(new FormatPreset("audio_best", "Áudio original (sem converter)", true, "-x --audio-format best", false));
+                _cmbFormat.Items.Add(new FormatPreset("sep_a", "── ÁUDIO ──", true, "", true));
+                _cmbFormat.Items.Add(new FormatPreset("audio_mp3", "MP3 (melhor qualidade)", true, "-x --audio-format mp3 --audio-quality 0", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_m4a", "M4A", true, "-x --audio-format m4a --audio-quality 0", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_wav", "WAV (sem compressão)", true, "-x --audio-format wav", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_flac", "FLAC (lossless)", true, "-x --audio-format flac", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_opus", "OPUS", true, "-x --audio-format opus --audio-quality 0", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_aac", "AAC", true, "-x --audio-format aac --audio-quality 0", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_vorbis", "OGG / Vorbis", true, "-x --audio-format vorbis --audio-quality 0", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_alac", "ALAC (Apple lossless)", true, "-x --audio-format alac", false));
+                _cmbFormat.Items.Add(new FormatPreset("audio_best", "Áudio original (sem converter)", true, "-x --audio-format best", false));
+                _cmbFormat.SelectedIndex = 1;
+            }
+        }
 
-            _cmbFormat.Items.Add(new FormatPreset("sep_i", "── IMAGENS / GALERIAS ──", false, "", true));
-            _cmbFormat.Items.Add(new FormatPreset("img_gallery", "Imagens / Galeria (formato original)", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("img_webp", "Imagens / Galeria → WEBP (web leve)", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("img_jpg", "Imagens / Galeria → JPG", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("img_png", "Imagens / Galeria → PNG", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("img_cbz", "Galeria / Mangá empacotado (.cbz)", false, "", false));
-            _cmbFormat.Items.Add(new FormatPreset("img_zip", "Galeria empacotada (.zip)", false, "", false));
-            _cmbFormat.SelectedIndex = 1;
-
+        private void PopulateDownloadPresets()
+        {
+            PopulateDownloadFormatsForMode(DownloadMode.VideoAudio);
             ResetQualityPresets();
 
             _cmbCookies.Items.Add(new OptionItem("none", "Nenhum", "", false));
@@ -561,15 +652,20 @@ namespace YtDlpSimple
             return preset != null && preset.Key != null && preset.Key.StartsWith("img_", StringComparison.Ordinal);
         }
 
+        private static bool IsAria2Preset(FormatPreset preset)
+        {
+            return preset != null && preset.Key == "dl_aria2";
+        }
+
         private void UpdateDownloadFormatControlStates()
         {
             if (_isBusy || _cmbFormat == null) return;
             FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
-            bool isGallery = IsGalleryPreset(preset);
-            _cmbQuality.Enabled = !isGallery;
-            _chkPlaylist.Enabled = !isGallery;
-            _btnFetchFormats.Enabled = !isGallery;
-            if (_txtDlTargetMb != null) _txtDlTargetMb.Enabled = !isGallery && (preset == null || !preset.IsAudio);
+            bool nonYt = IsGalleryPreset(preset) || IsAria2Preset(preset);
+            _cmbQuality.Enabled = !nonYt;
+            _chkPlaylist.Enabled = !nonYt;
+            _btnFetchFormats.Enabled = !nonYt;
+            if (_txtDlTargetMb != null) _txtDlTargetMb.Enabled = !nonYt && (preset == null || !preset.IsAudio);
         }
 
         private void OnFormatChanged(object sender, EventArgs e)
@@ -823,12 +919,17 @@ namespace YtDlpSimple
 
             FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
             bool isGallery = IsGalleryPreset(preset);
+            bool isAria2 = IsAria2Preset(preset);
             string galleryConvertKey = (preset != null && (preset.Key == "img_webp" || preset.Key == "img_jpg" || preset.Key == "img_png"))
                 ? ("i_" + preset.Key.Substring(4))
                 : "";
-            double dlTargetMb = (isGallery || (preset != null && preset.IsAudio)) ? 0 : ToolManager.ParseTargetSizeMb(_txtDlTargetMb.Text);
+            double dlTargetMb = (isGallery || isAria2 || (preset != null && preset.IsAudio)) ? 0 : ToolManager.ParseTargetSizeMb(_txtDlTargetMb.Text);
 
-            if (isGallery)
+            if (isAria2)
+            {
+                if (!EnsureSingleToolReadyOrPrompt("aria2", delegate { StartDownload(); })) return;
+            }
+            else if (isGallery)
             {
                 if (!EnsureToolsReadyOrPrompt(false, !string.IsNullOrEmpty(galleryConvertKey), false, true, delegate { StartDownload(); })) return;
             }
@@ -887,13 +988,14 @@ namespace YtDlpSimple
                     job.ProxyUrl = proxyUrl;
                     job.OutputTemplate = outTpl;
 
-                    string exeToRun = isGallery ? ToolManager.GetGalleryDlPath() : ToolManager.GetYtDlpPath();
-                    string args = isGallery ? ToolManager.BuildGalleryDlArguments(job) : ToolManager.BuildYtDlpArguments(job);
+                    string exeToRun = isAria2 ? ToolManager.GetAria2Path() : (isGallery ? ToolManager.GetGalleryDlPath() : ToolManager.GetYtDlpPath());
+                    string args = isAria2 ? ToolManager.BuildAria2Arguments(job) : (isGallery ? ToolManager.BuildGalleryDlArguments(job) : ToolManager.BuildYtDlpArguments(job));
+                    string toolTag = isAria2 ? "aria2c " : (isGallery ? "gallery-dl " : "yt-dlp ");
                     RunOnUi(delegate
                     {
-                        AppendLog("> " + (isGallery ? "gallery-dl " : "yt-dlp ") + args);
+                        AppendLog("> " + toolTag + args);
                         _progressBar.Indeterminate = true;
-                        SetStatus(prefix + (isGallery ? "Baixando imagens/galeria..." : "Iniciando download..."), false);
+                        SetStatus(prefix + (isAria2 ? "Baixando em 16 conexões (aria2c)..." : (isGallery ? "Baixando imagens/galeria..." : "Iniciando download...")), false);
                     });
 
                     int exitCode = -1;
@@ -967,7 +1069,7 @@ namespace YtDlpSimple
                         RunOnUi(delegate { AppendLog(string.Format("✓ {0} imagem(ns) convertida(s) para {1}.", doneCount, extOut.ToUpperInvariant())); });
                     }
 
-                    if (exitCode == 0 && !_cancelRequested && !isGallery && dlTargetMb > 0 && !string.IsNullOrEmpty(downloadedFilePath) && File.Exists(downloadedFilePath))
+                    if (exitCode == 0 && !_cancelRequested && !isGallery && !isAria2 && dlTargetMb > 0 && !string.IsNullOrEmpty(downloadedFilePath) && File.Exists(downloadedFilePath))
                     {
                         FileInfo dlFi = new FileInfo(downloadedFilePath);
                         if (dlFi.Length > (long)(dlTargetMb * 1048576.0))
@@ -1064,6 +1166,18 @@ namespace YtDlpSimple
                         _progressBar.Indeterminate = false;
                         _progressBar.Value = pct;
                         SetStatus(string.Format("{0}Baixando {1:0.0}% · {2}", prefix, pct, m.Groups[2].Value.Trim()), false);
+                        return;
+                    }
+                }
+                Match mAria = Regex.Match(line, @"\((\d+)%\)\s+CN:(\d+)\s+DL:([^\s\]]+)");
+                if (mAria.Success)
+                {
+                    double pct;
+                    if (double.TryParse(mAria.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pct))
+                    {
+                        _progressBar.Indeterminate = false;
+                        _progressBar.Value = Math.Min(100, Math.Max(0, pct));
+                        SetStatus(string.Format("{0}aria2c {1}% · {2} conexões · {3}/s", prefix, mAria.Groups[1].Value, mAria.Groups[2].Value, mAria.Groups[3].Value), false);
                         return;
                     }
                 }
