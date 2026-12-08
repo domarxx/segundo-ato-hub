@@ -150,11 +150,16 @@ namespace YtDlpSimple
     class DependencyPromptForm : BrandedDialogForm
     {
         public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, string targetDir)
-            : this(missingYtDlp, missingFfmpeg, false, targetDir)
+            : this(missingYtDlp, missingFfmpeg, false, false, targetDir)
         {
         }
 
         public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, string targetDir)
+            : this(missingYtDlp, missingFfmpeg, missingRclone, false, targetDir)
+        {
+        }
+
+        public DependencyPromptForm(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, bool missingGalleryDl, string targetDir)
             : base("Componentes necessários", FormStartPosition.CenterScreen)
         {
             SuspendLayout();
@@ -162,16 +167,19 @@ namespace YtDlpSimple
             int margin = 24;
             int contentW = 472;
             int fullW = contentW + (margin * 2);
-            bool onlyRclone = missingRclone && !missingYtDlp && !missingFfmpeg;
+            bool onlyRclone = missingRclone && !missingYtDlp && !missingFfmpeg && !missingGalleryDl;
+            bool onlyGallery = missingGalleryDl && !missingYtDlp && !missingFfmpeg && !missingRclone;
 
-            AddBrandedTopBar(fullW, margin, onlyRclone ? "MOTOR RCLONE NECESSÁRIO" : "COMPONENTES NECESSÁRIOS");
+            AddBrandedTopBar(fullW, margin, onlyRclone ? "MOTOR RCLONE NECESSÁRIO" : (onlyGallery ? "MOTOR GALLERY-DL NECESSÁRIO" : "COMPONENTES NECESSÁRIOS"));
 
             int y = 72;
 
             Label lblIntro = new Label();
             lblIntro.Text = onlyRclone
-                ? "Para copiar pastas grandes do Google Drive com retomada automática e estimativa de tamanho, este aplicativo usa o motor open-source rclone."
-                : "Este aplicativo é apenas uma interface gráfica. Os motores responsáveis pelos downloads, conversões e Google Drive são projetos open-source oficiais.";
+                ? "Para copiar pastas grandes da nuvem com retomada automática e estimativa de tamanho, este aplicativo usa o motor open-source rclone."
+                : (onlyGallery
+                    ? "Para baixar imagens e galerias de sites protegidos (Instagram, Behance, Pinterest, ArtStation, etc.), este aplicativo usa o motor open-source gallery-dl."
+                    : "Este aplicativo é apenas uma interface gráfica. Os motores responsáveis pelos downloads, conversões e nuvem são projetos open-source oficiais.");
             lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
             lblIntro.ForeColor = BrandTheme.Foreground;
             lblIntro.BackColor = Color.Transparent;
@@ -199,7 +207,8 @@ namespace YtDlpSimple
 
             if (missingYtDlp) cyCard = AddBullet(card, "• yt-dlp.exe (~23 MB) — motor principal de download", cyCard);
             if (missingFfmpeg) cyCard = AddBullet(card, "• FFmpeg (~88 MB) — conversão de arquivos e junção de vídeo+áudio", cyCard);
-            if (missingRclone) cyCard = AddBullet(card, "• rclone.exe (~20 MB) — cópia rápida e retomável do Google Drive", cyCard);
+            if (missingRclone) cyCard = AddBullet(card, "• rclone.exe (~20 MB) — cópia rápida e retomável na nuvem", cyCard);
+            if (missingGalleryDl) cyCard = AddBullet(card, "• gallery-dl.exe (~15 MB) — download de imagens e galerias", cyCard);
 
             cyCard += 4;
             Label lblDest = new Label();
@@ -239,6 +248,11 @@ namespace YtDlpSimple
             if (missingRclone)
             {
                 Controls.Add(CreateExternalLink("rclone  →  " + ToolManager.RcloneRepoUrl, ToolManager.RcloneRepoUrl, margin, y, 8.5f));
+                y += 22;
+            }
+            if (missingGalleryDl)
+            {
+                Controls.Add(CreateExternalLink("gallery-dl  →  " + ToolManager.GalleryDlRepoUrl, ToolManager.GalleryDlRepoUrl, margin, y, 8.5f));
                 y += 22;
             }
 

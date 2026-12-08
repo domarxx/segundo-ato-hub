@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "3.2.1";
+        public const string Version = "3.4.0";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";
@@ -269,9 +269,15 @@ namespace YtDlpSimple
         public bool IsCopy;
         public bool IsGif;
         public bool IsProRes;
+        public bool IsImage;
         public bool IsSeparator { get; set; }
 
         public ConvertFormatPreset(string key, string label, string ext, bool isAudioOnly, bool isCopy, bool isGif, bool isProRes, bool isSeparator)
+            : this(key, label, ext, isAudioOnly, isCopy, isGif, isProRes, false, isSeparator)
+        {
+        }
+
+        public ConvertFormatPreset(string key, string label, string ext, bool isAudioOnly, bool isCopy, bool isGif, bool isProRes, bool isImage, bool isSeparator)
         {
             Key = key;
             Label = label;
@@ -280,6 +286,7 @@ namespace YtDlpSimple
             IsCopy = isCopy;
             IsGif = isGif;
             IsProRes = isProRes;
+            IsImage = isImage;
             IsSeparator = isSeparator;
         }
 
@@ -317,6 +324,7 @@ namespace YtDlpSimple
         public string TrimEnd;
         public string AudioModeKey; // keep, loudnorm, mute
         public string RotationKey;  // none, cw90, ccw90, rot180
+        public double TargetSizeMb; // >0 enables 2-pass target size encoding (e.g. 10 MB for Discord)
     }
 
     enum CloudProvider
@@ -359,6 +367,8 @@ namespace YtDlpSimple
         public const string FfmpegDownloadUrl = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl-shared.zip";
         public const string RcloneRepoUrl = "https://github.com/rclone/rclone";
         public const string RcloneDownloadUrl = "https://downloads.rclone.org/rclone-current-windows-amd64.zip";
+        public const string GalleryDlRepoUrl = "https://github.com/mikf/gallery-dl";
+        public const string GalleryDlDownloadUrl = "https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe";
 
         public static string RcloneConfigPath
         {
@@ -480,6 +490,66 @@ namespace YtDlpSimple
         public static string GetFfmpegPath() { return ResolveToolPath("ffmpeg.exe"); }
         public static string GetFfprobePath() { return ResolveToolPath("ffprobe.exe"); }
         public static string GetRclonePath() { return ResolveToolPath("rclone.exe"); }
+        public static string GetGalleryDlPath() { return ResolveToolPath("gallery-dl.exe"); }
+
+        public static double ParseTargetSizeMb(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return 0;
+            string s = raw.Trim().ToUpperInvariant().Replace("MB", "").Replace("M", "").Replace(",", ".").Trim();
+            double val;
+            if (double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val > 0.5 && val <= 100000.0)
+            {
+                return val;
+            }
+            return 0;
+        }
+
+        public static bool IsImageFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp"
+                || ext == ".bmp" || ext == ".tif" || ext == ".tiff" || ext == ".avif";
+        }
+
+        public static bool IsImageOrCbzFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            return IsImageFile(path) || path.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string BuildGalleryDlArguments(YtDlpJobOptions o)
+        {
+            List<string> args = new List<string>();
+            if (o.Preset != null && o.Preset.Key == "img_cbz")
+            {
+                args.Add("--cbz");
+            }
+            else if (o.Preset != null && o.Preset.Key == "img_zip")
+            {
+                args.Add("--zip");
+            }
+            // -d sets base destination dir so --cbz/--zip creates archives safely inside Folder
+            args.Add("-d");
+            args.Add(QuoteArg(o.Folder));
+            if (!string.IsNullOrEmpty(o.CookiesBrowser) && o.CookiesBrowser != "none")
+            {
+                args.Add("--cookies-from-browser");
+                args.Add(o.CookiesBrowser);
+            }
+            if (!string.IsNullOrWhiteSpace(o.RateLimit))
+            {
+                args.Add("--limit-rate");
+                args.Add(QuoteArg(o.RateLimit.Trim()));
+            }
+            if (!string.IsNullOrWhiteSpace(o.ProxyUrl))
+            {
+                args.Add("--proxy");
+                args.Add(QuoteArg(o.ProxyUrl.Trim()));
+            }
+            args.Add(QuoteArg(o.Url));
+            return string.Join(" ", args.ToArray());
+        }
 
         public static string GetCloudRemoteName(CloudProvider p)
         {
@@ -1501,6 +1571,39 @@ namespace YtDlpSimple
                         break;
                 }
             }
+            else if (fmt.IsImage)
+            {
+                List<string> vf = new List<string>();
+                string rot = GetRotationFilter(o.RotationKey);
+                if (!string.IsNullOrEmpty(rot)) vf.Add(rot);
+                string scale = GetScaleFilter(o.ResolutionKey, false);
+                if (!string.IsNullOrEmpty(scale)) vf.Add(scale);
+                if (vf.Count > 0)
+                {
+                    args.Add("-vf");
+                    args.Add(QuoteArg(string.Join(",", vf.ToArray())));
+                }
+                args.Add("-frames:v 1");
+                if (fmt.Key == "i_webp")
+                {
+                    string q = o.QualityKey == "high" ? "90" : (o.QualityKey == "compact" ? "68" : "80");
+                    args.Add("-c:v libwebp -quality " + q + " -compression_level 6");
+                }
+                else if (fmt.Key == "i_jpg")
+                {
+                    string q = o.QualityKey == "high" ? "2" : (o.QualityKey == "compact" ? "7" : "4");
+                    args.Add("-c:v mjpeg -q:v " + q);
+                }
+                else if (fmt.Key == "i_avif")
+                {
+                    string crf = o.QualityKey == "high" ? "22" : (o.QualityKey == "compact" ? "38" : "30");
+                    args.Add("-c:v libaom-av1 -still-picture 1 -crf " + crf + " -b:v 0 -cpu-used 6");
+                }
+                else
+                {
+                    args.Add("-c:v png -compression_level 9");
+                }
+            }
             else if (fmt.IsGif)
             {
                 List<string> vf = new List<string>();
@@ -1609,6 +1712,58 @@ namespace YtDlpSimple
             }
 
             args.Add(QuoteArg(o.OutputFile));
+            return string.Join(" ", args.ToArray());
+        }
+
+        public static string BuildFfmpegTargetSizePassArgs(FfmpegJobOptions o, double durationSec, int passNum, string passLogPrefix)
+        {
+            double dur = durationSec > 1.0 ? durationSec : 1.0;
+            // 5% container/muxing overhead margin so the final file stays safely under TargetSizeMb
+            double totalKbps = (o.TargetSizeMb * 8192.0 * 0.95) / dur;
+            int audioKbps = (o.AudioModeKey == "mute") ? 0 : (totalKbps < 350.0 ? 64 : (totalKbps < 900.0 ? 96 : 128));
+            int videoKbps = (int)Math.Max(80.0, Math.Floor(totalKbps - audioKbps));
+
+            List<string> args = new List<string>();
+            args.Add("-y -hide_banner -loglevel error -progress pipe:1 -nostats");
+            if (!string.IsNullOrWhiteSpace(o.TrimStart)) { args.Add("-ss"); args.Add(QuoteArg(o.TrimStart.Trim())); }
+            if (!string.IsNullOrWhiteSpace(o.TrimEnd)) { args.Add("-to"); args.Add(QuoteArg(o.TrimEnd.Trim())); }
+            args.Add("-i");
+            args.Add(QuoteArg(o.InputFile));
+
+            List<string> vf = new List<string>();
+            string rot = GetRotationFilter(o.RotationKey);
+            if (!string.IsNullOrEmpty(rot)) vf.Add(rot);
+            string scale = GetScaleFilter(o.ResolutionKey, false);
+            if (!string.IsNullOrEmpty(scale)) vf.Add(scale);
+            if (vf.Count > 0) { args.Add("-vf"); args.Add(QuoteArg(string.Join(",", vf.ToArray()))); }
+            if (!string.IsNullOrEmpty(o.FpsKey) && o.FpsKey != "orig") { args.Add("-r"); args.Add(o.FpsKey); }
+
+            args.Add("-c:v libx264 -preset medium -pix_fmt yuv420p -b:v " + videoKbps + "k -maxrate " + (int)(videoKbps * 1.4) + "k -bufsize " + (videoKbps * 2) + "k");
+            args.Add("-pass " + passNum);
+            args.Add("-passlogfile");
+            args.Add(QuoteArg(passLogPrefix));
+
+            if (passNum == 1)
+            {
+                args.Add("-an -f mp4 NUL");
+            }
+            else
+            {
+                if (o.AudioModeKey == "mute")
+                {
+                    args.Add("-an");
+                }
+                else
+                {
+                    if (o.AudioModeKey == "loudnorm") args.Add("-af loudnorm");
+                    args.Add("-c:a aac -b:a " + audioKbps + "k");
+                }
+                if (o.OutputFile != null && (o.OutputFile.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || o.OutputFile.EndsWith(".mov", StringComparison.OrdinalIgnoreCase)))
+                {
+                    args.Add("-movflags +faststart");
+                }
+                args.Add(QuoteArg(o.OutputFile));
+            }
             return string.Join(" ", args.ToArray());
         }
 

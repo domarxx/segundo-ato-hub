@@ -1,6 +1,6 @@
 # Segundo Ato Hub
 
-Hub minimalista de ferramentas de mídia, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**, reunindo **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads), **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) e **[rclone](https://github.com/rclone/rclone)** (transferências multi-nuvem e verificação de integridade) em um único executável portátil (~287 KB).
+Hub minimalista de ferramentas de mídia, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**, reunindo **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (vídeos/áudios), **[gallery-dl](https://github.com/mikf/gallery-dl)** (imagens/galerias/CBZ), **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão/otimização web/tamanho alvo) e **[rclone](https://github.com/rclone/rclone)** (transferências multi-nuvem e integridade) em um único executável portátil (~300 KB).
 
 <p align="center">
   <img src="assets/preview.png" alt="Segundo Ato Hub — Interface principal" width="640" />
@@ -16,16 +16,16 @@ Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — al
 
 > **Nota:** Conteúdos protegidos por DRM (como Netflix, Prime Video, Disney+ e similares) não são suportados. Para vídeos privados ou com restrição de idade, use **Cookies** em *Avançado*.
 
-### Aba BAIXAR (`yt-dlp`)
+### Aba BAIXAR (`yt-dlp` + `gallery-dl`)
 - **Fluxo direto:** cole o link, escolha o destino, selecione formato/qualidade e clique em **BAIXAR ARQUIVO**.
-- **Todos os formatos:** MP4 (compatível H.264/AAC), Melhor original, MP4 original, MKV, WEBM, MOV, AVI, FLV, GIF e extração de áudio (MP3, M4A, WAV, FLAC, OPUS, AAC, OGG/Vorbis, ALAC, original).
+- **Todos os formatos:** MP4 (compatível H.264/AAC), Melhor original, MP4 original, MKV, WEBM, MOV, AVI, FLV, GIF, áudio (MP3, M4A, WAV, FLAC, OPUS, AAC, OGG/Vorbis, ALAC, original) e **Imagens / Galerias (`gallery-dl`)** em pasta, **`.cbz`** ou **`.zip`** (Instagram, Pinterest, Behance, ArtStation, X, Reddit, Flickr, etc.).
 - **Streams e Fila em lote:** liste todos os streams individuais do link ou cole múltiplos links em fila.
-- **Opções avançadas:** corte visual por timeline (`--download-sections`), legendas (Embutir / `.SRT` / `+Auto`), cookies do navegador, SponsorBlock, capa/metadados, divisão por capítulos, limite de velocidade, proxy e padrão de nome.
+- **Opções avançadas:** corte visual por timeline (`--download-sections`), legendas (Embutir / `.SRT` / `+Auto`), cookies do navegador, SponsorBlock, capa/metadados, divisão por capítulos, **tamanho alvo em MB (`TAM. MÁX` para Discord/WhatsApp)**, limite de velocidade, proxy e padrão de nome.
 
 ### Aba CONVERTER (`FFmpeg`)
-- **Drag & Drop** de um ou vários arquivos em fila, sem nunca sobrescrever o arquivo original.
-- **Formatos:** MP4 H.264/AAC, MP4 H.265/HEVC, MP4 Remux instantâneo, **MOV ProRes 422** (DaVinci Resolve / Premiere), MKV, WEBM VP9, AVI, **GIF otimizado** e áudio (MP3, WAV, FLAC, M4A, OPUS, OGG).
-- **Ajustes rápidos:** chips de qualidade (Alta / Padrão / Leve / Copy), resolução (até 4K e **Vertical 1080x1920 Reels/Shorts**), mutar, normalizar volume (`loudnorm`), rotação, FPS e corte visual sincronizado com `ffprobe`.
+- **Drag & Drop** de vídeos, áudios, imagens ou arquivos `.cbz` em fila, sem nunca sobrescrever o arquivo original.
+- **Formatos:** MP4 H.264/AAC, MP4 H.265/HEVC, MP4 Remux instantâneo, **MOV ProRes 422** (DaVinci Resolve / Premiere), MKV, WEBM VP9, AVI, **GIF otimizado**, áudio (MP3, WAV, FLAC, M4A, OPUS, OGG), **otimização de imagens para web** (**WebP**, **JPG**, **PNG**, **AVIF** com relatório de economia em `%`) e **CBZ** (otimizar `.cbz` existentes ou empacotar fila de imagens em `.cbz`).
+- **Ajustes rápidos:** chips de qualidade (Alta / Padrão / Leve / Copy), **tamanho máximo em MB (`TAM. MÁX` 2-pass para Discord/WhatsApp)**, resolução (até 4K e **Vertical 1080x1920 Reels/Shorts**), mutar, normalizar volume (`loudnorm`), rotação, FPS e corte visual sincronizado com `ffprobe`.
 
 ### Aba DRIVE (`rclone` — Multi-nuvem: Google Drive, OneDrive, Dropbox e Zoho)
 - **Seletor multi-nuvem:** conecte **Google Drive**, **OneDrive**, **Dropbox** e **Zoho WorkDrive** de forma independente no mesmo `rclone.conf`, com dicas flutuantes claras sobre limitações de links públicos externos.
@@ -39,7 +39,7 @@ Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — al
 - **Auto-recuperação da porta `53682`:** se o Windows/Hyper-V/WSL reservar a porta usada no login OAuth do `rclone`, o app detecta e oferece liberar em 1 clique (Admin).
 
 ### Experiência, Auto-setup & Auto-update
-- **Dependências sob demanda:** baixa `yt-dlp`, `FFmpeg` e `rclone` em `%LOCALAPPDATA%\SegundoAtoHub\bin\` somente após confirmação com links oficiais; o botão de atualização no topo atualiza todos os motores instalados (`yt-dlp` + `rclone`).
+- **100% sob demanda:** todos os 4 motores (`yt-dlp`, `FFmpeg`, `rclone` e `gallery-dl`) só pedem download em `%LOCALAPPDATA%\SegundoAtoHub\bin\` na primeira vez que você usa cada recurso; o botão de atualização no topo atualiza todos os motores instalados.
 - **Qualidade de vida:** lembra automaticamente a posição da janela (compatível com múltiplos monitores) e pede confirmação antes de fechar se houver download, conversão ou cópia em andamento.
 - **Migração automática:** quem atualiza do antigo *YTDLP Simple* tem configurações, binários e login do Drive migrados automaticamente.
 - **Atualização em 1 clique:** verifica automaticamente novas Releases neste repositório.

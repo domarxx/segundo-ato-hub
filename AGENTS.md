@@ -1,9 +1,9 @@
 # AGENTS.md — Segundo Ato Hub (`domarxx/segundo-ato-hub`)
 
 ## 1. Visão Geral e Stack
-- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp`**, **conversão de mídia via `FFmpeg`** e **transferências/integridade multi-nuvem via `rclone`** (`Google Drive`, `OneDrive`, `Dropbox` e `Zoho WorkDrive` — `Nuvem → PC`, `Nuvem → Nuvem` e `PC → Nuvem`).
+- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp` e `gallery-dl`** (vídeos, áudios, imagens/galerias/CBZ/ZIP), **conversão/otimização via `FFmpeg`** (vídeo, áudio, imagens WebP/JPG/PNG/AVIF, CBZ e tamanho alvo 2-pass) e **transferências/integridade multi-nuvem via `rclone`** (`Google Drive`, `OneDrive`, `Dropbox` e `Zoho WorkDrive`).
 - **Stack:** C# 5 (.NET Framework 4.x / WinForms), compilado diretamente com o `csc.exe` nativo do Windows (`Zero-Dependency`, sem SDK externo, sem Node/Python em runtime).
-- **Dependências de runtime:** Auto-gerenciadas via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\SegundoAtoHub\bin\` → `PATH` do Windows, com migração automática de `%LOCALAPPDATA%\YTDlpSimple`). Se `yt-dlp.exe`, `ffmpeg.exe` ou `rclone.exe` faltarem, exibe `DependencyPromptForm` e baixa/extrai após confirmação.
+- **Dependências de runtime:** 100% sob demanda via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\SegundoAtoHub\bin\` → `PATH` do Windows, com migração incremental de `%LOCALAPPDATA%\YTDlpSimple`). Se `yt-dlp.exe`, `ffmpeg.exe`, `rclone.exe` ou `gallery-dl.exe` faltarem ao acionar uma ação, exibe `DependencyPromptForm` e baixa/extrai após confirmação.
 
 ## 2. Comandos de Build e Execução
 - **Compilar executável portátil (`dist/Segundo Ato Hub.exe`):**
@@ -34,7 +34,7 @@
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato Hub.exe`.
 - `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release com `Segundo-Ato-Hub.exe` anexado a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`3.2.1`).
+- `VERSION` — Versão atual SemVer (`3.4.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

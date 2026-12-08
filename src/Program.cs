@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("3.2.1.0")]
-[assembly: AssemblyFileVersion("3.2.1.0")]
+[assembly: AssemblyVersion("3.4.0.0")]
+[assembly: AssemblyFileVersion("3.4.0.0")]
 
 namespace YtDlpSimple
 {
@@ -143,7 +143,6 @@ namespace YtDlpSimple
             DragDrop += OnFormDragDrop;
             Shown += delegate
             {
-                CheckToolsOnStartup();
                 CheckAppUpdateAsync();
                 RefreshDriveEmailAsync();
             };
@@ -278,7 +277,7 @@ namespace YtDlpSimple
             _tip.InitialDelay = 250;
             _tip.AutoPopDelay = 16000;
             _tip.ReshowDelay = 120;
-            _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar todos os motores instalados (yt-dlp e rclone)");
+            _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar todos os motores instalados (yt-dlp, rclone e gallery-dl)");
             _tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
             // Main CRM Glass Surface Card (.crm-surface)
@@ -589,6 +588,7 @@ namespace YtDlpSimple
             }
 
             UpdateConvFolderState();
+            UpdateDownloadFormatControlStates();
             LoadDriveHistory();
             SelectCloudProvider(_selectedCloud, false);
         }
@@ -762,19 +762,6 @@ namespace YtDlpSimple
             });
         }
 
-        private void CheckToolsOnStartup()
-        {
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                bool hasYtDlp = !string.IsNullOrEmpty(ToolManager.GetYtDlpPath());
-                bool hasFfmpeg = !string.IsNullOrEmpty(ToolManager.GetFfmpegPath());
-                if (!hasYtDlp || !hasFfmpeg)
-                {
-                    RunOnUi(delegate { PromptAndInstallMissingTools(!hasYtDlp, !hasFfmpeg, null); });
-                }
-            });
-        }
-
         private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, Action onReadyAfterInstall)
         {
             return EnsureToolsReadyOrPrompt(needYtDlp, needFfmpeg, false, onReadyAfterInstall);
@@ -782,23 +769,29 @@ namespace YtDlpSimple
 
         private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, bool needRclone, Action onReadyAfterInstall)
         {
+            return EnsureToolsReadyOrPrompt(needYtDlp, needFfmpeg, needRclone, false, onReadyAfterInstall);
+        }
+
+        private bool EnsureToolsReadyOrPrompt(bool needYtDlp, bool needFfmpeg, bool needRclone, bool needGalleryDl, Action onReadyAfterInstall)
+        {
             bool missingYt = needYtDlp && string.IsNullOrEmpty(ToolManager.GetYtDlpPath());
             bool missingFf = needFfmpeg && string.IsNullOrEmpty(ToolManager.GetFfmpegPath());
             bool missingRc = needRclone && string.IsNullOrEmpty(ToolManager.GetRclonePath());
-            if (!missingYt && !missingFf && !missingRc) return true;
-            PromptAndInstallMissingTools(missingYt, missingFf, missingRc, onReadyAfterInstall);
+            bool missingGl = needGalleryDl && string.IsNullOrEmpty(ToolManager.GetGalleryDlPath());
+            if (!missingYt && !missingFf && !missingRc && !missingGl) return true;
+            PromptAndInstallMissingTools(missingYt, missingFf, missingRc, missingGl, onReadyAfterInstall);
             return false;
         }
 
         private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, Action onSuccess)
         {
-            PromptAndInstallMissingTools(missingYtDlp, missingFfmpeg, false, onSuccess);
+            PromptAndInstallMissingTools(missingYtDlp, missingFfmpeg, false, false, onSuccess);
         }
 
-        private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, Action onSuccess)
+        private void PromptAndInstallMissingTools(bool missingYtDlp, bool missingFfmpeg, bool missingRclone, bool missingGalleryDl, Action onSuccess)
         {
             if (_isBusy) return;
-            using (DependencyPromptForm dlg = new DependencyPromptForm(missingYtDlp, missingFfmpeg, missingRclone, ToolManager.LocalBinDir))
+            using (DependencyPromptForm dlg = new DependencyPromptForm(missingYtDlp, missingFfmpeg, missingRclone, missingGalleryDl, ToolManager.LocalBinDir))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK)
                 {
@@ -807,10 +800,10 @@ namespace YtDlpSimple
                     return;
                 }
             }
-            StartDependenciesInstall(missingYtDlp, missingFfmpeg, missingRclone, onSuccess);
+            StartDependenciesInstall(missingYtDlp, missingFfmpeg, missingRclone, missingGalleryDl, onSuccess);
         }
 
-        private void StartDependenciesInstall(bool needYtDlp, bool needFfmpeg, bool needRclone, Action onSuccess)
+        private void StartDependenciesInstall(bool needYtDlp, bool needFfmpeg, bool needRclone, bool needGalleryDl, Action onSuccess)
         {
             BeginBusyState("INSTALANDO", true, true);
 
@@ -883,6 +876,24 @@ namespace YtDlpSimple
                             try { File.Delete(tmpZip); } catch { }
                         }
                         else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+
+                    if (needGalleryDl && !_cancelRequested)
+                    {
+                        string destExe = Path.Combine(ToolManager.LocalBinDir, "gallery-dl.exe");
+                        string tmpExe = destExe + ".part";
+                        RunOnUi(delegate
+                        {
+                            AppendLog("> Baixando gallery-dl de " + ToolManager.GalleryDlDownloadUrl);
+                            SetStatus("Baixando gallery-dl oficial do GitHub...", false);
+                        });
+                        DownloadFileWithProgress(ToolManager.GalleryDlDownloadUrl, tmpExe, "Baixando gallery-dl");
+                        if (!_cancelRequested)
+                        {
+                            if (File.Exists(destExe)) File.Delete(destExe);
+                            File.Move(tmpExe, destExe);
+                        }
+                        else if (File.Exists(tmpExe)) { try { File.Delete(tmpExe); } catch { } }
                     }
                 }
                 catch (Exception ex)
@@ -1145,6 +1156,7 @@ namespace YtDlpSimple
             _chipQualBalanced.Enabled = !busy;
             _chipQualCompact.Enabled = !busy;
             _chipQualCopy.Enabled = !busy;
+            _txtConvTargetMb.Enabled = !busy;
             _btnConvMute.Enabled = !busy;
             _btnConvNormalize.Enabled = !busy;
             _btnConvRotate.Enabled = !busy;
@@ -1204,7 +1216,12 @@ namespace YtDlpSimple
                 _btnDriveDownload.ButtonStyle = PillButtonStyle.Accent;
             }
 
-            if (!busy) UpdateConvertControlStates();
+            if (!busy)
+            {
+                UpdateConvertControlStates();
+                UpdateDownloadFormatControlStates();
+                UpdateDriveModeUi();
+            }
         }
 
         private void SetStatus(string text, bool isError)

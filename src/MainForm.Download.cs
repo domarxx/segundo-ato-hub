@@ -49,6 +49,7 @@ namespace YtDlpSimple
         private ChipButton _chipSplitChapters;
         private CleanSelectBox _cmbCookies;
         private StyledTextBox _txtRateLimit;
+        private StyledTextBox _txtDlTargetMb;
         private StyledTextBox _txtProxy;
         private StyledTextBox _txtOutputTemplate;
 
@@ -396,38 +397,55 @@ namespace YtDlpSimple
             tip.SetToolTip(_chipSplitChapters, "Dividir vídeo em arquivos separados por capítulo");
             y += S(42);
 
-            // Row 3: Cookies (only dropdown needed) | Rate Limit | Proxy | Output Filename Template
-            int cookW = S(132);
-            int rateW = S(84);
-            int proxyW = S(142);
-            int tplW = innerW - cookW - rateW - proxyW - (colGap * 3);
+            // Row 3: Cookies | Rate Limit | Target Max MB | Proxy | Output Filename Template
+            int cookW = S(108);
+            int rateW = S(72);
+            int targetW = S(74);
+            int proxyW = S(116);
+            int tplW = innerW - cookW - rateW - targetW - proxyW - (colGap * 4);
 
-            _panelAdvanced.Controls.Add(CreateSectionLabel("COOKIES", pad, y, cookW));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("VELOCIDADE", pad + cookW + colGap, y, rateW));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("PROXY", pad + cookW + rateW + (colGap * 2), y, proxyW));
-            _panelAdvanced.Controls.Add(CreateSectionLabel("NOME DO ARQUIVO", pad + cookW + rateW + proxyW + (colGap * 3), y, tplW));
+            int rx = pad;
+            _panelAdvanced.Controls.Add(CreateSectionLabel("COOKIES", rx, y, cookW)); rx += cookW + colGap;
+            _panelAdvanced.Controls.Add(CreateSectionLabel("VELOC.", rx, y, rateW)); rx += rateW + colGap;
+            _panelAdvanced.Controls.Add(CreateSectionLabel("TAM. MÁX", rx, y, targetW)); rx += targetW + colGap;
+            _panelAdvanced.Controls.Add(CreateSectionLabel("PROXY", rx, y, proxyW)); rx += proxyW + colGap;
+            _panelAdvanced.Controls.Add(CreateSectionLabel("NOME DO ARQUIVO", rx, y, tplW));
             y += S(18);
 
+            rx = pad;
             _cmbCookies = new CleanSelectBox();
-            _cmbCookies.Location = new Point(pad, y);
+            _cmbCookies.Location = new Point(rx, y);
             _cmbCookies.Size = new Size(cookW, S(30));
             _panelAdvanced.Controls.Add(_cmbCookies);
+            rx += cookW + colGap;
 
             _txtRateLimit = new StyledTextBox(false);
             _txtRateLimit.Placeholder = "ex: 5M";
-            _txtRateLimit.Location = new Point(pad + cookW + colGap, y);
+            _txtRateLimit.Location = new Point(rx, y);
             _txtRateLimit.Size = new Size(rateW, S(30));
             _panelAdvanced.Controls.Add(_txtRateLimit);
+            rx += rateW + colGap;
+
+            _txtDlTargetMb = new StyledTextBox(false);
+            _txtDlTargetMb.Placeholder = "ex: 10M";
+            _txtDlTargetMb.Location = new Point(rx, y);
+            _txtDlTargetMb.Size = new Size(targetW, S(30));
+            _panelAdvanced.Controls.Add(_txtDlTargetMb);
+            string dlTargetTip = "Tamanho máximo do vídeo em MB após baixar (ex: 10 para Discord, 16 para WhatsApp, 25, 50).\nDeixe vazio para manter o tamanho original.";
+            tip.SetToolTip(_txtDlTargetMb, dlTargetTip);
+            tip.SetToolTip(_txtDlTargetMb.Inner, dlTargetTip);
+            rx += targetW + colGap;
 
             _txtProxy = new StyledTextBox(false);
             _txtProxy.Placeholder = "http://host:porta";
-            _txtProxy.Location = new Point(pad + cookW + rateW + (colGap * 2), y);
+            _txtProxy.Location = new Point(rx, y);
             _txtProxy.Size = new Size(proxyW, S(30));
             _panelAdvanced.Controls.Add(_txtProxy);
+            rx += proxyW + colGap;
 
             _txtOutputTemplate = new StyledTextBox(false);
             _txtOutputTemplate.Text = "%(title)s.%(ext)s";
-            _txtOutputTemplate.Location = new Point(pad + cookW + rateW + proxyW + (colGap * 3), y);
+            _txtOutputTemplate.Location = new Point(rx, y);
             _txtOutputTemplate.Size = new Size(tplW, S(30));
             _panelAdvanced.Controls.Add(_txtOutputTemplate);
 
@@ -503,6 +521,11 @@ namespace YtDlpSimple
             _cmbFormat.Items.Add(new FormatPreset("audio_vorbis", "OGG / Vorbis", true, "-x --audio-format vorbis --audio-quality 0", false));
             _cmbFormat.Items.Add(new FormatPreset("audio_alac", "ALAC (Apple lossless)", true, "-x --audio-format alac", false));
             _cmbFormat.Items.Add(new FormatPreset("audio_best", "Áudio original (sem converter)", true, "-x --audio-format best", false));
+
+            _cmbFormat.Items.Add(new FormatPreset("sep_i", "── IMAGENS / GALERIAS ──", false, "", true));
+            _cmbFormat.Items.Add(new FormatPreset("img_gallery", "Imagens / Galeria (pasta)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_cbz", "Galeria / Mangá empacotado (.cbz)", false, "", false));
+            _cmbFormat.Items.Add(new FormatPreset("img_zip", "Galeria empacotada (.zip)", false, "", false));
             _cmbFormat.SelectedIndex = 1;
 
             ResetQualityPresets();
@@ -530,6 +553,22 @@ namespace YtDlpSimple
             _cmbQuality.SelectedIndex = 0;
         }
 
+        private static bool IsGalleryPreset(FormatPreset preset)
+        {
+            return preset != null && (preset.Key == "img_gallery" || preset.Key == "img_cbz" || preset.Key == "img_zip");
+        }
+
+        private void UpdateDownloadFormatControlStates()
+        {
+            if (_isBusy || _cmbFormat == null) return;
+            FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
+            bool isGallery = IsGalleryPreset(preset);
+            _cmbQuality.Enabled = !isGallery;
+            _chkPlaylist.Enabled = !isGallery;
+            _btnFetchFormats.Enabled = !isGallery;
+            if (_txtDlTargetMb != null) _txtDlTargetMb.Enabled = !isGallery && (preset == null || !preset.IsAudio);
+        }
+
         private void OnFormatChanged(object sender, EventArgs e)
         {
             FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
@@ -539,6 +578,7 @@ namespace YtDlpSimple
             {
                 _cmbQuality.SelectedIndex = 0;
             }
+            UpdateDownloadFormatControlStates();
             SaveConfig();
         }
 
@@ -547,7 +587,8 @@ namespace YtDlpSimple
             if (_isBusy) return;
             string ytPath = ToolManager.GetYtDlpPath();
             string rcPath = ToolManager.GetRclonePath();
-            if (string.IsNullOrEmpty(ytPath) && string.IsNullOrEmpty(rcPath))
+            string glPath = ToolManager.GetGalleryDlPath();
+            if (string.IsNullOrEmpty(ytPath) && string.IsNullOrEmpty(rcPath) && string.IsNullOrEmpty(glPath))
             {
                 if (!EnsureToolsReadyOrPrompt(true, false, delegate { RunAllToolsUpdate(); })) return;
                 ytPath = ToolManager.GetYtDlpPath();
@@ -599,6 +640,38 @@ namespace YtDlpSimple
 
                     if (code == 0) results.Add("rclone OK");
                     else { results.Add("rclone (aviso)"); anyError = true; }
+                }
+
+                if (!string.IsNullOrEmpty(glPath))
+                {
+                    RunOnUi(delegate
+                    {
+                        SetStatus("Atualizando gallery-dl...", false);
+                        AppendLog("> Baixando última versão de gallery-dl...");
+                    });
+                    try
+                    {
+                        string tmpExe = glPath + ".part";
+                        DownloadFileWithProgress(ToolManager.GalleryDlDownloadUrl, tmpExe, "Atualizando gallery-dl");
+                        if (File.Exists(tmpExe) && new FileInfo(tmpExe).Length > 100000)
+                        {
+                            if (File.Exists(glPath)) File.Delete(glPath);
+                            File.Move(tmpExe, glPath);
+                            results.Add("gallery-dl OK");
+                        }
+                        else
+                        {
+                            if (File.Exists(tmpExe)) File.Delete(tmpExe);
+                            results.Add("gallery-dl (aviso)");
+                            anyError = true;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        RunOnUi(delegate { AppendLog("ERRO gallery-dl: " + ex.Message); });
+                        results.Add("gallery-dl (aviso)");
+                        anyError = true;
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(ToolManager.GetFfmpegPath()))
@@ -745,11 +818,21 @@ namespace YtDlpSimple
             try { if (!Directory.Exists(folder)) Directory.CreateDirectory(folder); }
             catch (Exception ex) { SetStatus("Pasta inválida: " + ex.Message, true); return; }
 
-            if (!EnsureToolsReadyOrPrompt(true, true, delegate { StartDownload(); })) return;
+            FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
+            bool isGallery = IsGalleryPreset(preset);
+            double dlTargetMb = (isGallery || (preset != null && preset.IsAudio)) ? 0 : ToolManager.ParseTargetSizeMb(_txtDlTargetMb.Text);
+
+            if (isGallery)
+            {
+                if (!EnsureToolsReadyOrPrompt(false, false, false, true, delegate { StartDownload(); })) return;
+            }
+            else
+            {
+                if (!EnsureToolsReadyOrPrompt(true, true, delegate { StartDownload(); })) return;
+            }
 
             SaveConfig();
 
-            FormatPreset preset = _cmbFormat.SelectedItem as FormatPreset;
             QualityOption quality = _cmbQuality.SelectedItem as QualityOption;
             bool allowPlaylist = _chkPlaylist.Checked;
             string trimStart = _txtDlTrimStart.Text.Trim();
@@ -798,19 +881,29 @@ namespace YtDlpSimple
                     job.ProxyUrl = proxyUrl;
                     job.OutputTemplate = outTpl;
 
-                    string args = ToolManager.BuildYtDlpArguments(job);
+                    string exeToRun = isGallery ? ToolManager.GetGalleryDlPath() : ToolManager.GetYtDlpPath();
+                    string args = isGallery ? ToolManager.BuildGalleryDlArguments(job) : ToolManager.BuildYtDlpArguments(job);
                     RunOnUi(delegate
                     {
-                        AppendLog("> yt-dlp " + args);
+                        AppendLog("> " + (isGallery ? "gallery-dl " : "yt-dlp ") + args);
                         _progressBar.Indeterminate = true;
-                        SetStatus(prefix + "Iniciando download...", false);
+                        SetStatus(prefix + (isGallery ? "Baixando imagens/galeria..." : "Iniciando download..."), false);
                     });
 
                     int exitCode = -1;
+                    string downloadedFilePath = "";
                     try
                     {
-                        exitCode = RunToolProcess(ToolManager.GetYtDlpPath(), args,
-                            delegate(string line) { HandleDownloadLine(line, prefix); },
+                        exitCode = RunToolProcess(exeToRun, args,
+                            delegate(string line)
+                            {
+                                if (!isGallery && dlTargetMb > 0)
+                                {
+                                    string found = TryExtractYtDlpOutputPath(line);
+                                    if (!string.IsNullOrEmpty(found)) downloadedFilePath = found;
+                                }
+                                HandleDownloadLine(line, prefix);
+                            },
                             delegate(string line)
                             {
                                 if (line.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) >= 0) lastErrorLine = line;
@@ -821,6 +914,35 @@ namespace YtDlpSimple
                     {
                         lastErrorLine = ex.Message;
                         RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                    }
+
+                    if (exitCode == 0 && !_cancelRequested && !isGallery && dlTargetMb > 0 && !string.IsNullOrEmpty(downloadedFilePath) && File.Exists(downloadedFilePath))
+                    {
+                        FileInfo dlFi = new FileInfo(downloadedFilePath);
+                        if (dlFi.Length > (long)(dlTargetMb * 1048576.0))
+                        {
+                            string targetOut = ToolManager.BuildUniqueOutputPath(downloadedFilePath, folder, "mp4");
+                            FfmpegJobOptions cJob = new FfmpegJobOptions();
+                            cJob.InputFile = downloadedFilePath;
+                            cJob.OutputFile = targetOut;
+                            cJob.TargetSizeMb = dlTargetMb;
+                            cJob.AudioModeKey = "keep";
+                            cJob.RotationKey = "none";
+                            cJob.ResolutionKey = "orig";
+                            cJob.FpsKey = "orig";
+                            string compErr;
+                            int cExit = RunFfmpegTwoPassTargetSize(cJob, prefix, out compErr);
+                            if (cExit == 0 && !_cancelRequested)
+                            {
+                                string note = FormatFileSavingsNote(downloadedFilePath, targetOut);
+                                RunOnUi(delegate { AppendLog("Salvo (alvo " + dlTargetMb.ToString("0.#", CultureInfo.InvariantCulture) + " MB): " + targetOut + note); });
+                            }
+                            else if (cExit != 0 && !_cancelRequested)
+                            {
+                                exitCode = cExit;
+                                if (!string.IsNullOrEmpty(compErr)) lastErrorLine = compErr;
+                            }
+                        }
                     }
 
                     if (exitCode == 0) succeeded++;
@@ -861,6 +983,20 @@ namespace YtDlpSimple
                     }
                 });
             });
+        }
+
+        private static string TryExtractYtDlpOutputPath(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return "";
+            Match mMerge = Regex.Match(line, @"\[Merger\]\s+Merging formats into\s+""([^""]+)""");
+            if (mMerge.Success) return mMerge.Groups[1].Value.Trim();
+            Match mRemux = Regex.Match(line, @"\[VideoRemuxer\]\s+(?:Remuxing video from .+? to|Not remuxing media file)\s+""([^""]+)""");
+            if (mRemux.Success) return mRemux.Groups[1].Value.Trim();
+            Match mDest = Regex.Match(line, @"\[(?:download|ExtractAudio)\]\s+Destination:\s+(.+)$");
+            if (mDest.Success) return mDest.Groups[1].Value.Trim();
+            Match mAlready = Regex.Match(line, @"\[download\]\s+(.+?)\s+has already been downloaded");
+            if (mAlready.Success) return mAlready.Groups[1].Value.Trim();
+            return "";
         }
 
         private void HandleDownloadLine(string line, string prefix)

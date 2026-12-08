@@ -32,6 +32,7 @@ namespace YtDlpSimple
         private ChipButton _chipQualCompact;
         private ChipButton _chipQualCopy;
         private string _convQualityKey = "balanced";
+        private StyledTextBox _txtConvTargetMb;
         private IconButton _btnConvMute;
         private IconButton _btnConvNormalize;
         private ChipButton _btnConvRotate;
@@ -66,7 +67,7 @@ namespace YtDlpSimple
             int filesW = contentW - (iconBtnW * 2) - (gap * 2);
 
             _txtConvFiles = new StyledTextBox(false);
-            _txtConvFiles.Placeholder = "Arraste vídeos/áudios aqui ou clique no ícone ao lado...";
+            _txtConvFiles.Placeholder = "Arraste vídeos, áudios ou imagens aqui ou clique ao lado...";
             _txtConvFiles.Inner.ReadOnly = true;
             _txtConvFiles.Location = new Point(0, y);
             _txtConvFiles.Size = new Size(filesW, S(34));
@@ -167,18 +168,28 @@ namespace YtDlpSimple
             _panelConvert.Controls.Add(_cmbConvRes);
             y += S(46);
 
-            // Row 2: Tactile 1-click controls — Quality chips (left) + Audio/Rotate/FPS buttons (right)
-            _panelConvert.Controls.Add(CreateSectionLabel("QUALIDADE", 0, y, S(240)));
+            // Row 2: Tactile 1-click controls — Quality chips (left) | Target Max MB (mid) | Audio/Rotate/FPS (right)
+            _panelConvert.Controls.Add(CreateSectionLabel("QUALIDADE", 0, y, S(246)));
+            _panelConvert.Controls.Add(CreateSectionLabel("TAM. MÁX", S(254), y, S(72)));
             _panelConvert.Controls.Add(CreateSectionLabel("ÁUDIO · ROTAÇÃO · FPS", S(334), y, S(246)));
             y += S(20);
 
             int chipGap = S(6);
             int qx = 0;
-            _chipQualHigh = CreateQualityChip("Alta", "high", qx, y, S(54), tip, "Qualidade alta (CRF 18)"); qx += S(54) + chipGap;
-            _chipQualBalanced = CreateQualityChip("Padrão", "balanced", qx, y, S(64), tip, "Qualidade equilibrada (CRF 23)"); qx += S(64) + chipGap;
-            _chipQualCompact = CreateQualityChip("Leve", "compact", qx, y, S(54), tip, "Compacta / WhatsApp (CRF 28)"); qx += S(54) + chipGap;
+            _chipQualHigh = CreateQualityChip("Alta", "high", qx, y, S(54), tip, "Qualidade alta (CRF 18 / WebP 90)"); qx += S(54) + chipGap;
+            _chipQualBalanced = CreateQualityChip("Padrão", "balanced", qx, y, S(64), tip, "Qualidade equilibrada (CRF 23 / WebP 80)"); qx += S(64) + chipGap;
+            _chipQualCompact = CreateQualityChip("Leve", "compact", qx, y, S(54), tip, "Compacta / Web (CRF 28 / WebP 68)"); qx += S(54) + chipGap;
             _chipQualCopy = CreateQualityChip("Copy", "copy", qx, y, S(56), tip, "Copiar stream sem recodificar (instantâneo)");
             _chipQualBalanced.IsActive = true;
+
+            _txtConvTargetMb = new StyledTextBox(false);
+            _txtConvTargetMb.Placeholder = "ex: 10M";
+            _txtConvTargetMb.Location = new Point(S(254), y);
+            _txtConvTargetMb.Size = new Size(S(72), S(32));
+            _panelConvert.Controls.Add(_txtConvTargetMb);
+            string convTargetTip = "Tamanho máximo do vídeo em MB (2-pass FFmpeg).\nEx: 10 (Discord), 16 (WhatsApp), 25, 50. Deixe vazio para livre.";
+            tip.SetToolTip(_txtConvTargetMb, convTargetTip);
+            tip.SetToolTip(_txtConvTargetMb.Inner, convTargetTip);
 
             // Right quick toggles: Mute | Normalize | Rotate cycle | FPS cycle
             int rx = S(334);
@@ -358,19 +369,24 @@ namespace YtDlpSimple
             bool isAudio = (fmt != null && fmt.IsAudioOnly);
             bool isGif = (fmt != null && fmt.IsGif);
             bool isCopy = (fmt != null && fmt.IsCopy);
+            bool isImage = (fmt != null && fmt.IsImage);
+            bool isVideoOnly = !isAudio && !isImage;
 
-            bool videoControls = !isAudio;
             bool qualityControls = !isAudio && !isGif && !isCopy;
 
-            _cmbConvRes.Enabled = videoControls;
-            _btnConvRotate.Enabled = videoControls;
-            _btnConvFps.Enabled = videoControls;
+            _cmbConvRes.Enabled = !isAudio;
+            _btnConvRotate.Enabled = !isAudio;
+            _btnConvFps.Enabled = isVideoOnly;
             _chipQualHigh.Enabled = qualityControls;
             _chipQualBalanced.Enabled = qualityControls;
             _chipQualCompact.Enabled = qualityControls;
-            _chipQualCopy.Enabled = qualityControls;
-            _btnConvMute.Enabled = videoControls && !isGif;
-            _btnConvNormalize.Enabled = !isGif;
+            _chipQualCopy.Enabled = isVideoOnly && !isGif && !isCopy;
+            if (_txtConvTargetMb != null) _txtConvTargetMb.Enabled = isVideoOnly && !isGif && !isCopy;
+            _btnConvMute.Enabled = isVideoOnly && !isGif;
+            _btnConvNormalize.Enabled = !isGif && !isImage;
+            if (_txtConvTrimStart != null) _txtConvTrimStart.Enabled = !isImage;
+            if (_txtConvTrimEnd != null) _txtConvTrimEnd.Enabled = !isImage;
+            if (_convTrimSlider != null) _convTrimSlider.Enabled = !isImage;
         }
 
         private void SyncConvTrimSliderFromText()
@@ -387,6 +403,11 @@ namespace YtDlpSimple
         {
             if (_convInputFiles.Count == 0) return;
             string firstFile = _convInputFiles[0];
+            if (ToolManager.IsImageOrCbzFile(firstFile))
+            {
+                _convTrimSlider.SetDuration(600.0, false);
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 double dur = ToolManager.ProbeDurationSeconds(firstFile);
@@ -427,6 +448,13 @@ namespace YtDlpSimple
             _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_m4a", "M4A · AAC 256 kbps", "m4a", true, false, false, false, false));
             _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_opus", "OPUS · 192 kbps", "opus", true, false, false, false, false));
             _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_ogg", "OGG · Vorbis", "ogg", true, false, false, false, false));
+
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ci", "── IMAGEM (OTIMIZAR WEB) ──", "", false, false, false, false, true, true));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_webp", "WEBP · Otimizado para Web (super leve)", "webp", false, false, false, false, true, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_jpg", "JPG · Otimizado para Web", "jpg", false, false, false, false, true, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_png", "PNG · Compactado", "png", false, false, false, false, true, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_avif", "AVIF · Ultra compacto (web moderna)", "avif", false, false, false, false, true, false));
+            _cmbConvFormat.Items.Add(new ConvertFormatPreset("i_cbz", "CBZ · Otimizar / Empacotar quadrinho (.cbz)", "cbz", false, false, false, false, true, false));
             _cmbConvFormat.SelectedIndex = 1;
 
             _cmbConvRes.Items.Add(new OptionItem("orig", "Original (manter)", "", false));
@@ -485,7 +513,7 @@ namespace YtDlpSimple
             {
                 ofd.Title = "Escolher arquivo(s) para converter";
                 ofd.Multiselect = true;
-                ofd.Filter = "Vídeos e Áudios|*.mp4;*.mkv;*.mov;*.webm;*.avi;*.flv;*.m4v;*.ts;*.wmv;*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.gif|Todos os arquivos|*.*";
+                ofd.Filter = "Vídeos, Áudios, Imagens e CBZ|*.mp4;*.mkv;*.mov;*.webm;*.avi;*.flv;*.m4v;*.ts;*.wmv;*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff;*.avif;*.cbz|Todos os arquivos|*.*";
                 if (ofd.ShowDialog(this) == DialogResult.OK)
                 {
                     foreach (string f in ofd.FileNames)
@@ -557,6 +585,7 @@ namespace YtDlpSimple
             string trimStart = _txtConvTrimStart.Text.Trim();
             string trimEnd = _txtConvTrimEnd.Text.Trim();
             string audioKey = _btnConvMute.IsActive ? "mute" : (_btnConvNormalize.IsActive ? "loudnorm" : "keep");
+            double targetMb = (!fmt.IsAudioOnly && !fmt.IsGif && !fmt.IsImage) ? ToolManager.ParseTargetSizeMb(_txtConvTargetMb.Text) : 0;
 
             BeginBusyState("CONVERTENDO", true, true);
 
@@ -568,14 +597,74 @@ namespace YtDlpSimple
                 string lastError = "";
                 string ffmpegExe = ToolManager.GetFfmpegPath();
 
+                // Pack a queue of loose images into one optimized .cbz when format is CBZ
+                if (fmt.Key == "i_cbz")
+                {
+                    List<string> looseImages = new List<string>();
+                    List<string> cbzArchives = new List<string>();
+                    for (int i = 0; i < filesSnapshot.Count; i++)
+                    {
+                        if (filesSnapshot[i].EndsWith(".cbz", StringComparison.OrdinalIgnoreCase)) cbzArchives.Add(filesSnapshot[i]);
+                        else if (ToolManager.IsImageFile(filesSnapshot[i])) looseImages.Add(filesSnapshot[i]);
+                        else { failed++; lastError = "Formato CBZ aceita apenas imagens ou arquivos .cbz."; }
+                    }
+
+                    for (int i = 0; i < cbzArchives.Count && !_cancelRequested; i++)
+                    {
+                        string inCbz = cbzArchives[i];
+                        string outDir = sameFolder ? Path.GetDirectoryName(inCbz) : customOutDir;
+                        string outCbz = ToolManager.BuildUniqueOutputPath(inCbz, outDir, "cbz");
+                        string prefix = cbzArchives.Count > 1 ? string.Format("[{0}/{1}] ", i + 1, cbzArchives.Count) : "";
+                        string cbzErr;
+                        int ec = OptimizeCbzArchive(inCbz, outCbz, qualKey, resKey, rotKey, prefix, out cbzErr);
+                        if (ec == 0 && !_cancelRequested)
+                        {
+                            succeeded++;
+                            string sizeNote = FormatFileSavingsNote(inCbz, outCbz);
+                            RunOnUi(delegate { AppendLog("Salvo: " + outCbz + sizeNote); });
+                        }
+                        else if (!_cancelRequested)
+                        {
+                            failed++;
+                            if (!string.IsNullOrEmpty(cbzErr)) lastError = cbzErr;
+                        }
+                    }
+
+                    if (looseImages.Count > 0 && !_cancelRequested)
+                    {
+                        string firstImg = looseImages[0];
+                        string outDir = sameFolder ? Path.GetDirectoryName(firstImg) : customOutDir;
+                        string outCbz = ToolManager.BuildUniqueOutputPath(firstImg, outDir, "cbz");
+                        string packErr;
+                        int ec = PackImagesToCbz(looseImages, outCbz, qualKey, resKey, rotKey, out packErr);
+                        if (ec == 0 && !_cancelRequested)
+                        {
+                            succeeded += looseImages.Count;
+                            RunOnUi(delegate { AppendLog("Salvo CBZ (" + looseImages.Count + " páginas): " + outCbz); });
+                        }
+                        else if (!_cancelRequested)
+                        {
+                            failed++;
+                            if (!string.IsNullOrEmpty(packErr)) lastError = packErr;
+                        }
+                    }
+                }
+                else
                 for (int i = 0; i < filesSnapshot.Count && !_cancelRequested; i++)
                 {
                     string inFile = filesSnapshot[i];
+                    if (inFile.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase))
+                    {
+                        failed++;
+                        lastError = "Arquivo .cbz exige o formato 'CBZ · Otimizar / Empacotar quadrinho (.cbz)'.";
+                        continue;
+                    }
                     string outDir = sameFolder ? Path.GetDirectoryName(inFile) : customOutDir;
-                    string outFile = ToolManager.BuildUniqueOutputPath(inFile, outDir, fmt.Extension);
+                    string outExt = (targetMb > 0) ? "mp4" : fmt.Extension;
+                    string outFile = ToolManager.BuildUniqueOutputPath(inFile, outDir, outExt);
                     string prefix = filesSnapshot.Count > 1 ? string.Format("[{0}/{1}] ", i + 1, filesSnapshot.Count) : "";
 
-                    double totalDur = ToolManager.ProbeDurationSeconds(inFile);
+                    double totalDur = fmt.IsImage ? 0 : ToolManager.ProbeDurationSeconds(inFile);
                     double sSec = ToolManager.ParseTimecodeSeconds(trimStart);
                     double eSec = ToolManager.ParseTimecodeSeconds(trimEnd);
                     if (sSec >= 0 && eSec > sSec) totalDur = eSec - sSec;
@@ -593,60 +682,71 @@ namespace YtDlpSimple
                     job.TrimStart = trimStart;
                     job.TrimEnd = trimEnd;
                     job.AudioModeKey = audioKey;
-
-                    string args = ToolManager.BuildFfmpegArguments(job);
-                    RunOnUi(delegate
-                    {
-                        AppendLog("> ffmpeg " + args);
-                        _progressBar.Value = 0;
-                        _progressBar.Indeterminate = (totalDur <= 0);
-                        SetStatus(prefix + "Convertendo: " + Path.GetFileName(inFile), false);
-                    });
+                    job.TargetSizeMb = targetMb;
 
                     int exitCode = -1;
-                    string speedStr = "";
-                    try
+                    if (targetMb > 0)
                     {
-                        exitCode = RunToolProcess(ffmpegExe, args,
-                            delegate(string line)
-                            {
-                                if (line.StartsWith("speed="))
-                                {
-                                    speedStr = line.Substring(6).Trim();
-                                }
-                                else if (line.StartsWith("out_time_us=") && totalDur > 0)
-                                {
-                                    long us;
-                                    if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
-                                    {
-                                        double pct = Math.Min(99.5, (us / 1000000.0) / totalDur * 100.0);
-                                        string spd = string.IsNullOrEmpty(speedStr) || speedStr == "N/A" ? "" : (" · " + speedStr);
-                                        RunOnUi(delegate
-                                        {
-                                            _progressBar.Indeterminate = false;
-                                            _progressBar.Value = pct;
-                                            SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Convertendo {1:0.0}%{2} — {3}",
-                                                prefix, pct, spd, Path.GetFileName(inFile)), false);
-                                        });
-                                    }
-                                }
-                            },
-                            delegate(string line)
-                            {
-                                if (!string.IsNullOrWhiteSpace(line)) lastError = line.Trim();
-                                RunOnUi(delegate { AppendLog(line); });
-                            });
+                        string passErr;
+                        exitCode = RunFfmpegTwoPassTargetSize(job, prefix, out passErr);
+                        if (!string.IsNullOrEmpty(passErr)) lastError = passErr;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        lastError = ex.Message;
-                        RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                        string args = ToolManager.BuildFfmpegArguments(job);
+                        RunOnUi(delegate
+                        {
+                            AppendLog("> ffmpeg " + args);
+                            _progressBar.Value = 0;
+                            _progressBar.Indeterminate = (totalDur <= 0);
+                            SetStatus(prefix + "Convertendo: " + Path.GetFileName(inFile), false);
+                        });
+
+                        string speedStr = "";
+                        try
+                        {
+                            exitCode = RunToolProcess(ffmpegExe, args,
+                                delegate(string line)
+                                {
+                                    if (line.StartsWith("speed="))
+                                    {
+                                        speedStr = line.Substring(6).Trim();
+                                    }
+                                    else if (line.StartsWith("out_time_us=") && totalDur > 0)
+                                    {
+                                        long us;
+                                        if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
+                                        {
+                                            double pct = Math.Min(99.5, (us / 1000000.0) / totalDur * 100.0);
+                                            string spd = string.IsNullOrEmpty(speedStr) || speedStr == "N/A" ? "" : (" · " + speedStr);
+                                            RunOnUi(delegate
+                                            {
+                                                _progressBar.Indeterminate = false;
+                                                _progressBar.Value = pct;
+                                                SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Convertendo {1:0.0}%{2} — {3}",
+                                                    prefix, pct, spd, Path.GetFileName(inFile)), false);
+                                            });
+                                        }
+                                    }
+                                },
+                                delegate(string line)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(line)) lastError = line.Trim();
+                                    RunOnUi(delegate { AppendLog(line); });
+                                });
+                        }
+                        catch (Exception ex)
+                        {
+                            lastError = ex.Message;
+                            RunOnUi(delegate { AppendLog("ERRO: " + ex.Message); });
+                        }
                     }
 
                     if (exitCode == 0 && !_cancelRequested)
                     {
                         succeeded++;
-                        RunOnUi(delegate { AppendLog("Salvo: " + outFile); });
+                        string sizeNote = FormatFileSavingsNote(inFile, outFile);
+                        RunOnUi(delegate { AppendLog("Salvo: " + outFile + sizeNote); });
                     }
                     else if (_cancelRequested)
                     {
@@ -696,6 +796,219 @@ namespace YtDlpSimple
                     }
                 });
             });
+        }
+
+        private int RunFfmpegTwoPassTargetSize(FfmpegJobOptions job, string prefix, out string lastError)
+        {
+            lastError = "";
+            string ffmpegExe = ToolManager.GetFfmpegPath();
+            if (string.IsNullOrEmpty(ffmpegExe)) { lastError = "FFmpeg não encontrado."; return -1; }
+
+            double totalDur = ToolManager.ProbeDurationSeconds(job.InputFile);
+            double sSec = ToolManager.ParseTimecodeSeconds(job.TrimStart);
+            double eSec = ToolManager.ParseTimecodeSeconds(job.TrimEnd);
+            if (sSec >= 0 && eSec > sSec) totalDur = eSec - sSec;
+            else if (sSec > 0 && totalDur > sSec) totalDur -= sSec;
+            else if (eSec > 0 && (totalDur <= 0 || eSec < totalDur)) totalDur = eSec;
+            if (totalDur <= 0) totalDur = 30.0;
+
+            string passPrefix = Path.Combine(Path.GetTempPath(), "sato_2pass_" + Guid.NewGuid().ToString("N"));
+            int exitCode = -1;
+            try
+            {
+                for (int pass = 1; pass <= 2 && !_cancelRequested; pass++)
+                {
+                    int curPass = pass;
+                    string passArgs = ToolManager.BuildFfmpegTargetSizePassArgs(job, totalDur, curPass, passPrefix);
+                    RunOnUi(delegate
+                    {
+                        AppendLog(string.Format("> ffmpeg (pass {0}/2 · alvo {1:0.#} MB) {2}", curPass, job.TargetSizeMb, passArgs));
+                        _progressBar.Indeterminate = false;
+                        SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Ajustando para {1:0.#} MB (etapa {2}/2)...", prefix, job.TargetSizeMb, curPass), false);
+                    });
+
+                    string errCapture = "";
+                    exitCode = RunToolProcess(ffmpegExe, passArgs,
+                        delegate(string line)
+                        {
+                            if (line.StartsWith("out_time_us="))
+                            {
+                                long us;
+                                if (long.TryParse(line.Substring(12).Trim(), out us) && us >= 0)
+                                {
+                                    double basePct = (curPass == 1) ? 0.0 : 50.0;
+                                    double pct = Math.Min(99.5, basePct + ((us / 1000000.0) / totalDur * 50.0));
+                                    RunOnUi(delegate
+                                    {
+                                        _progressBar.Indeterminate = false;
+                                        _progressBar.Value = pct;
+                                        SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}Alvo {1:0.#} MB · etapa {2}/2 ({3:0.0}%)",
+                                            prefix, job.TargetSizeMb, curPass, pct), false);
+                                    });
+                                }
+                            }
+                        },
+                        delegate(string line)
+                        {
+                            if (!string.IsNullOrWhiteSpace(line)) errCapture = line.Trim();
+                            RunOnUi(delegate { AppendLog(line); });
+                        });
+
+                    if (!string.IsNullOrEmpty(errCapture)) lastError = errCapture;
+                    if (exitCode != 0) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                exitCode = -1;
+            }
+            finally
+            {
+                try
+                {
+                    foreach (string f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(passPrefix) + "*"))
+                    {
+                        try { File.Delete(f); } catch { }
+                    }
+                }
+                catch { }
+            }
+            return exitCode;
+        }
+
+        private int ConvertImageToWebp(string ffmpegExe, string src, string dst, string qualKey, string resKey, string rotKey)
+        {
+            FfmpegJobOptions imgJob = new FfmpegJobOptions();
+            imgJob.InputFile = src;
+            imgJob.OutputFile = dst;
+            imgJob.Format = new ConvertFormatPreset("i_webp", "WEBP", "webp", false, false, false, false, true, false);
+            imgJob.QualityKey = qualKey;
+            imgJob.ResolutionKey = resKey;
+            imgJob.RotationKey = rotKey;
+            return RunToolProcess(ffmpegExe, ToolManager.BuildFfmpegArguments(imgJob), null, null);
+        }
+
+        private int PackImagesToCbz(List<string> images, string outCbz, string qualKey, string resKey, string rotKey, out string lastError)
+        {
+            lastError = "";
+            string ffmpegExe = ToolManager.GetFfmpegPath();
+            if (string.IsNullOrEmpty(ffmpegExe)) { lastError = "FFmpeg não encontrado."; return -1; }
+
+            string outDir = Path.Combine(Path.GetTempPath(), "sato_cbzpack_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                for (int i = 0; i < images.Count && !_cancelRequested; i++)
+                {
+                    string src = images[i];
+                    string pageName = string.Format("{0:0000}_{1}.webp", i + 1, Path.GetFileNameWithoutExtension(src));
+                    string dst = Path.Combine(outDir, pageName);
+                    if (ConvertImageToWebp(ffmpegExe, src, dst, qualKey, resKey, rotKey) != 0)
+                    {
+                        File.Copy(src, Path.Combine(outDir, string.Format("{0:0000}_{1}", i + 1, Path.GetFileName(src))), true);
+                    }
+                    int cur = i + 1;
+                    int tot = images.Count;
+                    RunOnUi(delegate
+                    {
+                        _progressBar.Indeterminate = false;
+                        _progressBar.Value = Math.Min(99.0, cur * 100.0 / tot);
+                        SetStatus(string.Format("Empacotando CBZ ({0}/{1} páginas)...", cur, tot), false);
+                    });
+                }
+                if (_cancelRequested) return -1;
+                if (File.Exists(outCbz)) File.Delete(outCbz);
+                System.IO.Compression.ZipFile.CreateFromDirectory(outDir, outCbz, System.IO.Compression.CompressionLevel.Optimal, false);
+                return 0;
+            }
+            catch (Exception ex) { lastError = ex.Message; return -1; }
+            finally
+            {
+                try { if (Directory.Exists(outDir)) Directory.Delete(outDir, true); } catch { }
+            }
+        }
+
+        private int OptimizeCbzArchive(string inCbz, string outCbz, string qualKey, string resKey, string rotKey, string prefix, out string lastError)
+        {
+            lastError = "";
+            string ffmpegExe = ToolManager.GetFfmpegPath();
+            if (string.IsNullOrEmpty(ffmpegExe)) { lastError = "FFmpeg não encontrado."; return -1; }
+
+            string workDir = Path.Combine(Path.GetTempPath(), "sato_cbz_" + Guid.NewGuid().ToString("N"));
+            string extractDir = Path.Combine(workDir, "in");
+            string outDir = Path.Combine(workDir, "out");
+            try
+            {
+                Directory.CreateDirectory(extractDir);
+                Directory.CreateDirectory(outDir);
+                System.IO.Compression.ZipFile.ExtractToDirectory(inCbz, extractDir);
+
+                string[] files = Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories);
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                int done = 0;
+                for (int i = 0; i < files.Length && !_cancelRequested; i++)
+                {
+                    string src = files[i];
+                    string rel = src.Substring(extractDir.Length).TrimStart('\\', '/');
+                    bool isImg = ToolManager.IsImageFile(src);
+                    string dstRel = isImg ? Path.ChangeExtension(rel, ".webp") : rel;
+                    string dst = Path.Combine(outDir, dstRel);
+                    string dstParent = Path.GetDirectoryName(dst);
+                    if (!Directory.Exists(dstParent)) Directory.CreateDirectory(dstParent);
+
+                    if (isImg)
+                    {
+                        if (ConvertImageToWebp(ffmpegExe, src, dst, qualKey, resKey, rotKey) != 0)
+                        {
+                            File.Copy(src, Path.Combine(outDir, rel), true);
+                        }
+                    }
+                    else
+                    {
+                        File.Copy(src, dst, true);
+                    }
+
+                    done++;
+                    double pct = files.Length > 0 ? (done * 100.0 / files.Length) : 100.0;
+                    int cur = done;
+                    int tot = files.Length;
+                    RunOnUi(delegate
+                    {
+                        _progressBar.Indeterminate = false;
+                        _progressBar.Value = Math.Min(99.0, pct);
+                        SetStatus(string.Format("{0}Otimizando CBZ ({1}/{2} páginas)...", prefix, cur, tot), false);
+                    });
+                }
+
+                if (_cancelRequested) return -1;
+                if (File.Exists(outCbz)) File.Delete(outCbz);
+                System.IO.Compression.ZipFile.CreateFromDirectory(outDir, outCbz, System.IO.Compression.CompressionLevel.Optimal, false);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                return -1;
+            }
+            finally
+            {
+                try { if (Directory.Exists(workDir)) Directory.Delete(workDir, true); } catch { }
+            }
+        }
+
+        private static string FormatFileSavingsNote(string inFile, string outFile)
+        {
+            try
+            {
+                long inLen = new FileInfo(inFile).Length;
+                long outLen = new FileInfo(outFile).Length;
+                if (inLen <= 0 || outLen <= 0) return "";
+                int pct = (int)Math.Round((1.0 - ((double)outLen / (double)inLen)) * 100.0);
+                string delta = pct >= 0 ? ("-" + pct + "%") : ("+" + (-pct) + "%");
+                return string.Format(" ({0} → {1} · {2})", ToolManager.FormatBytesReadable(inLen), ToolManager.FormatBytesReadable(outLen), delta);
+            }
+            catch { return ""; }
         }
 
     }
