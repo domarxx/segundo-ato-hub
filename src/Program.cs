@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.2.1.0")]
+[assembly: AssemblyFileVersion("3.2.1.0")]
 
 namespace YtDlpSimple
 {
@@ -114,6 +114,7 @@ namespace YtDlpSimple
         private bool _isRunningAction = false;
         private bool _cancelRequested = false;
         private bool _isInitializing = true;
+        private string _activeBusyBadge = "";
         private string _loadedStreamsUrl = "";
         private readonly List<string> _convInputFiles = new List<string>();
         private AppUpdateInfo _availableUpdate = null;
@@ -257,11 +258,11 @@ namespace YtDlpSimple
             };
             Controls.Add(_segmentedTabs);
 
-            _btnUpdateYtDlp = new IconButton(IconKind.Refresh, "Atualizar motor yt-dlp");
+            _btnUpdateYtDlp = new IconButton(IconKind.Refresh, "Atualizar motores instalados");
             _btnUpdateYtDlp.IsGhost = true;
             _btnUpdateYtDlp.Size = new Size(S(32), S(32));
             _btnUpdateYtDlp.Location = new Point(margin + cardW - _btnUpdateYtDlp.Width, navY + S(1));
-            _btnUpdateYtDlp.Click += delegate { RunYtDlpUpdate(); };
+            _btnUpdateYtDlp.Click += delegate { RunAllToolsUpdate(); };
             Controls.Add(_btnUpdateYtDlp);
 
             _btnAppUpdate = new PillButton();
@@ -275,7 +276,9 @@ namespace YtDlpSimple
 
             _tip = new ToolTip();
             _tip.InitialDelay = 250;
-            _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar motor yt-dlp (yt-dlp -U)");
+            _tip.AutoPopDelay = 16000;
+            _tip.ReshowDelay = 120;
+            _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar todos os motores instalados (yt-dlp e rclone)");
             _tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
             // Main CRM Glass Surface Card (.crm-surface)
@@ -326,8 +329,19 @@ namespace YtDlpSimple
             ResumeLayout(true);
             ReflowLayout();
 
-            FormClosing += delegate
+            FormClosing += delegate(object s, FormClosingEventArgs e)
             {
+                if (_isBusy && e.CloseReason == CloseReason.UserClosing)
+                {
+                    using (ConfirmCloseBusyForm dlg = new ConfirmCloseBusyForm(GetActiveTaskDescription()))
+                    {
+                        if (dlg.ShowDialog(this) != DialogResult.OK)
+                        {
+                            e.Cancel = true;
+                            return;
+                        }
+                    }
+                }
                 SaveConfig();
                 CancelDriveBackgroundProbe();
                 KillActiveProcessQuietly();
@@ -510,6 +524,8 @@ namespace YtDlpSimple
             _customConvFolder = defaultDownloads;
             _lastLocalDriveFolder = defaultDownloads;
             _txtDriveFolder.Text = defaultDownloads;
+            int savedWinX = int.MinValue;
+            int savedWinY = int.MinValue;
 
             try
             {
@@ -539,6 +555,20 @@ namespace YtDlpSimple
                         {
                             _connectedDriveEmail = val;
                         }
+                        else if (key == "drive_cloud" && !string.IsNullOrEmpty(val))
+                        {
+                            _selectedCloud = ToolManager.ParseCloudKey(val);
+                        }
+                        else if (key == "win_x")
+                        {
+                            int xVal;
+                            if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out xVal)) savedWinX = xVal;
+                        }
+                        else if (key == "win_y")
+                        {
+                            int yVal;
+                            if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out yVal)) savedWinY = yVal;
+                        }
                         else if (key == "format")
                         {
                             for (int i = 0; i < _cmbFormat.Items.Count; i++)
@@ -552,8 +582,25 @@ namespace YtDlpSimple
             }
             catch { }
 
+            if (savedWinX != int.MinValue && savedWinY != int.MinValue && IsWindowPositionVisible(savedWinX, savedWinY))
+            {
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(savedWinX, savedWinY);
+            }
+
             UpdateConvFolderState();
-            UpdateDriveAccountUi();
+            LoadDriveHistory();
+            SelectCloudProvider(_selectedCloud, false);
+        }
+
+        private static bool IsWindowPositionVisible(int x, int y)
+        {
+            Rectangle headerProbe = new Rectangle(x + 20, y + 10, 120, 36);
+            foreach (Screen scr in Screen.AllScreens)
+            {
+                if (scr.WorkingArea.IntersectsWith(headerProbe)) return true;
+            }
+            return false;
         }
 
         private void SaveConfig()
@@ -575,7 +622,13 @@ namespace YtDlpSimple
                 string localDriveToSave = (_driveToDriveMode || _drivePcToDriveMode) ? _lastLocalDriveFolder : _txtDriveFolder.Text.Trim();
                 if (!string.IsNullOrEmpty(localDriveToSave)) sb.AppendLine("drive_folder=" + localDriveToSave);
                 if (!string.IsNullOrEmpty(_connectedDriveEmail)) sb.AppendLine("drive_email=" + _connectedDriveEmail);
+                sb.AppendLine("drive_cloud=" + ToolManager.GetCloudKey(_selectedCloud));
                 sb.AppendLine("format=" + fmtKey);
+                if (WindowState == FormWindowState.Normal && IsWindowPositionVisible(Location.X, Location.Y))
+                {
+                    sb.AppendLine("win_x=" + Location.X.ToString(CultureInfo.InvariantCulture));
+                    sb.AppendLine("win_y=" + Location.Y.ToString(CultureInfo.InvariantCulture));
+                }
                 File.WriteAllText(_configPath, sb.ToString(), Encoding.UTF8);
             }
             catch { }
@@ -1021,11 +1074,26 @@ namespace YtDlpSimple
             }
         }
 
+        private string GetActiveTaskDescription()
+        {
+            string b = (_activeBusyBadge ?? "").ToUpperInvariant();
+            if (b == "BAIXANDO") return "download de arquivo";
+            if (b == "CONVERTENDO") return "conversão de mídia";
+            if (b == "COPIANDO") return "cópia da nuvem";
+            if (b == "ENVIANDO") return "envio para a nuvem";
+            if (b == "VERIFICANDO") return "verificação de integridade";
+            if (b == "ATUALIZANDO") return "atualização";
+            if (b == "INSTALANDO") return "instalação de componentes";
+            if (b == "CONECTANDO") return "conexão com a nuvem";
+            return "operação em andamento";
+        }
+
         private void BeginBusyState(string badgeText, bool canCancel, bool clearLog)
         {
             _isBusy = true;
             _isRunningAction = canCancel;
             _cancelRequested = false;
+            _activeBusyBadge = badgeText ?? "";
             if (clearLog) _txtLog.Clear();
             SetControlsBusy(true, canCancel);
             _header.Spinning = true;
@@ -1039,6 +1107,7 @@ namespace YtDlpSimple
         {
             _isBusy = false;
             _isRunningAction = false;
+            _activeBusyBadge = "";
             _header.Spinning = false;
             _progressBar.Indeterminate = false;
             SetControlsBusy(false, false);
@@ -1085,8 +1154,14 @@ namespace YtDlpSimple
             _convTrimSlider.Enabled = !busy;
 
             // Drive tab
+            _chipCloudGoogle.Enabled = !busy;
+            _chipCloudOneDrive.Enabled = !busy;
+            _chipCloudDropbox.Enabled = !busy;
+            _chipCloudZoho.Enabled = !busy;
             _btnDriveConnect.Enabled = !busy;
             _btnDriveDisconnect.Enabled = !busy;
+            _btnDriveOriginHistory.Enabled = !busy;
+            _btnDriveDestHistory.Enabled = !busy;
             _txtDriveUrl.Enabled = !busy;
             _btnDrivePaste.Enabled = !busy;
             _btnBrowseDriveOrigin.Enabled = !busy;
@@ -1140,7 +1215,12 @@ namespace YtDlpSimple
 
         private void AppendLog(string line)
         {
-            if (_txtLog.TextLength > 28000) _txtLog.Clear();
+            if (_txtLog.TextLength > 60000)
+            {
+                string current = _txtLog.Text;
+                int cut = current.IndexOf('\n', current.Length / 2);
+                _txtLog.Text = (cut > 0 && cut + 1 < current.Length) ? current.Substring(cut + 1) : "";
+            }
             _txtLog.AppendText(line + Environment.NewLine);
         }
 

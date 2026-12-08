@@ -562,6 +562,7 @@ namespace YtDlpSimple
 
             ThreadPool.QueueUserWorkItem(delegate
             {
+                Stopwatch sw = Stopwatch.StartNew();
                 int succeeded = 0;
                 int failed = 0;
                 string lastError = "";
@@ -664,6 +665,9 @@ namespace YtDlpSimple
                     }
                 }
 
+                sw.Stop();
+                string elapsedStr = ToolManager.FormatElapsedDuration(sw.Elapsed);
+
                 RunOnUi(delegate
                 {
                     EndBusyState();
@@ -672,16 +676,17 @@ namespace YtDlpSimple
                     {
                         _progressBar.Value = 0;
                         _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
-                        SetStatus("Conversão cancelada.", false);
+                        SetStatus("Conversão cancelada após " + elapsedStr + ".", false);
                     }
                     else if (failed == 0)
                     {
                         _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
+                        AppendLog("✓ Tempo total: " + elapsedStr);
                         SetStatus(filesSnapshot.Count > 1
-                            ? string.Format("Conversão concluída ({0} arquivos)!", succeeded)
-                            : "Conversão concluída!", false);
+                            ? string.Format("Conversão concluída ({0} arquivos em {1})!", succeeded, elapsedStr)
+                            : ("Conversão concluída em " + elapsedStr + "!"), false);
                     }
                     else
                     {

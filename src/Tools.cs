@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "3.0.0";
+        public const string Version = "3.2.1";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";
@@ -319,6 +319,14 @@ namespace YtDlpSimple
         public string RotationKey;  // none, cw90, ccw90, rot180
     }
 
+    enum CloudProvider
+    {
+        GoogleDrive,
+        OneDrive,
+        Dropbox,
+        Zoho
+    }
+
     enum RcloneTransferMode
     {
         DriveToPc,
@@ -329,11 +337,15 @@ namespace YtDlpSimple
     class RcloneJobOptions
     {
         public RcloneTransferMode Mode;
+        public CloudProvider SourceProvider;
+        public CloudProvider DestinationProvider;
         public string SourceDriveId;
+        public string SourceRemoteSpec;
         public string SourceLocalPath;
         public bool IsSingleFile;
         public string DestinationFolder;
         public string DestinationDriveId;
+        public string DestinationRemoteSpec;
         public string SubfolderName;
         public int Transfers;
         public string BwLimit;
@@ -369,32 +381,64 @@ namespace YtDlpSimple
             {
                 string legacy = LegacyAppDataDir;
                 string current = AppDataDir;
-                if (!Directory.Exists(legacy) || Directory.Exists(current)) return;
+                if (!Directory.Exists(legacy)) return;
 
-                try
+                if (!Directory.Exists(current))
                 {
-                    Directory.Move(legacy, current);
-                    return;
-                }
-                catch { }
-
-                Directory.CreateDirectory(current);
-                foreach (string name in new string[] { "config.txt", "rclone.conf" })
-                {
-                    string src = Path.Combine(legacy, name);
-                    if (File.Exists(src))
+                    try
                     {
-                        try { File.Copy(src, Path.Combine(current, name), true); } catch { }
+                        Directory.Move(legacy, current);
+                        return;
+                    }
+                    catch { }
+                    Directory.CreateDirectory(current);
+                }
+
+                // Merge any missing files (e.g. rclone.conf, bin\rclone.exe) without overwriting newer data
+                string legacyRclone = Path.Combine(legacy, "rclone.conf");
+                string currRclone = Path.Combine(current, "rclone.conf");
+                if (File.Exists(legacyRclone) && !File.Exists(currRclone))
+                {
+                    try { File.Copy(legacyRclone, currRclone, false); } catch { }
+                }
+
+                string legacyCfg = Path.Combine(legacy, "config.txt");
+                string currCfg = Path.Combine(current, "config.txt");
+                if (File.Exists(legacyCfg))
+                {
+                    bool shouldCopyCfg = !File.Exists(currCfg);
+                    if (!shouldCopyCfg)
+                    {
+                        try
+                        {
+                            string curTxt = File.ReadAllText(currCfg, Encoding.UTF8);
+                            string legTxt = File.ReadAllText(legacyCfg, Encoding.UTF8);
+                            if (curTxt.IndexOf("drive_email=", StringComparison.OrdinalIgnoreCase) < 0
+                                && legTxt.IndexOf("drive_email=", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                shouldCopyCfg = true;
+                            }
+                        }
+                        catch { }
+                    }
+                    if (shouldCopyCfg)
+                    {
+                        try { File.Copy(legacyCfg, currCfg, true); } catch { }
                     }
                 }
+
                 string legacyBin = Path.Combine(legacy, "bin");
                 if (Directory.Exists(legacyBin))
                 {
                     string newBin = Path.Combine(current, "bin");
-                    Directory.CreateDirectory(newBin);
+                    if (!Directory.Exists(newBin)) Directory.CreateDirectory(newBin);
                     foreach (string f in Directory.GetFiles(legacyBin))
                     {
-                        try { File.Copy(f, Path.Combine(newBin, Path.GetFileName(f)), true); } catch { }
+                        string dst = Path.Combine(newBin, Path.GetFileName(f));
+                        if (!File.Exists(dst))
+                        {
+                            try { File.Copy(f, dst, false); } catch { }
+                        }
                     }
                 }
             }
@@ -437,32 +481,138 @@ namespace YtDlpSimple
         public static string GetFfprobePath() { return ResolveToolPath("ffprobe.exe"); }
         public static string GetRclonePath() { return ResolveToolPath("rclone.exe"); }
 
-        public static bool IsRcloneDriveConnected()
+        public static string GetCloudRemoteName(CloudProvider p)
+        {
+            if (p == CloudProvider.OneDrive) return "onedrive";
+            if (p == CloudProvider.Dropbox) return "dropbox";
+            if (p == CloudProvider.Zoho) return "zoho";
+            return "gdrive";
+        }
+
+        public static string GetCloudDisplayName(CloudProvider p)
+        {
+            if (p == CloudProvider.OneDrive) return "OneDrive";
+            if (p == CloudProvider.Dropbox) return "Dropbox";
+            if (p == CloudProvider.Zoho) return "Zoho WorkDrive";
+            return "Google Drive";
+        }
+
+        public static string GetCloudShortName(CloudProvider p)
+        {
+            if (p == CloudProvider.OneDrive) return "OneDrive";
+            if (p == CloudProvider.Dropbox) return "Dropbox";
+            if (p == CloudProvider.Zoho) return "Zoho";
+            return "Google Drive";
+        }
+
+        public static string GetCloudKey(CloudProvider p)
+        {
+            return GetCloudRemoteName(p);
+        }
+
+        public static CloudProvider ParseCloudKey(string key)
+        {
+            if (string.Equals(key, "onedrive", StringComparison.OrdinalIgnoreCase)) return CloudProvider.OneDrive;
+            if (string.Equals(key, "dropbox", StringComparison.OrdinalIgnoreCase)) return CloudProvider.Dropbox;
+            if (string.Equals(key, "zoho", StringComparison.OrdinalIgnoreCase)) return CloudProvider.Zoho;
+            return CloudProvider.GoogleDrive;
+        }
+
+        private static string GetRcloneConfigSection(string remoteName)
         {
             try
             {
-                if (!File.Exists(RcloneConfigPath)) return false;
-                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
-                return txt.IndexOf("[gdrive]", StringComparison.OrdinalIgnoreCase) >= 0
-                    && txt.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!File.Exists(RcloneConfigPath)) return "";
+                string[] lines = File.ReadAllLines(RcloneConfigPath, Encoding.UTF8);
+                string header = "[" + remoteName + "]";
+                StringBuilder sb = new StringBuilder();
+                bool inside = false;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (trimmed.StartsWith("[") && trimmed.EndsWith("]"))
+                    {
+                        if (inside) break;
+                        if (string.Equals(trimmed, header, StringComparison.OrdinalIgnoreCase))
+                        {
+                            inside = true;
+                        }
+                        continue;
+                    }
+                    if (inside) sb.AppendLine(lines[i]);
+                }
+                return sb.ToString();
             }
-            catch { return false; }
+            catch { return ""; }
+        }
+
+        public static bool IsRcloneCloudConnected(CloudProvider provider)
+        {
+            string sec = GetRcloneConfigSection(GetCloudRemoteName(provider));
+            return !string.IsNullOrEmpty(sec) && sec.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool IsRcloneDriveConnected()
+        {
+            return IsRcloneCloudConnected(CloudProvider.GoogleDrive);
         }
 
         public static bool IsRcloneDriveReadOnly()
         {
+            string sec = GetRcloneConfigSection("gdrive");
+            return !string.IsNullOrEmpty(sec) && sec.IndexOf("drive.readonly", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static void DisconnectRcloneCloud(CloudProvider provider)
+        {
+            string remote = GetCloudRemoteName(provider);
+            string rcloneExe = GetRclonePath();
+            if (!string.IsNullOrEmpty(rcloneExe) && File.Exists(RcloneConfigPath))
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(rcloneExe, "config delete " + remote + " --config " + QuoteArg(RcloneConfigPath));
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    using (Process p = Process.Start(psi))
+                    {
+                        if (p != null) p.WaitForExit(5000);
+                    }
+                    return;
+                }
+                catch { }
+            }
+            RemoveRcloneSectionManual(remote);
+        }
+
+        private static void RemoveRcloneSectionManual(string remoteName)
+        {
             try
             {
-                if (!File.Exists(RcloneConfigPath)) return false;
-                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
-                return txt.IndexOf("drive.readonly", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!File.Exists(RcloneConfigPath)) return;
+                string[] lines = File.ReadAllLines(RcloneConfigPath, Encoding.UTF8);
+                string header = "[" + remoteName + "]";
+                List<string> kept = new List<string>();
+                bool skipping = false;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (trimmed.StartsWith("[") && trimmed.EndsWith("]"))
+                    {
+                        skipping = string.Equals(trimmed, header, StringComparison.OrdinalIgnoreCase);
+                    }
+                    if (!skipping) kept.Add(lines[i]);
+                }
+                File.WriteAllLines(RcloneConfigPath, kept.ToArray(), Encoding.UTF8);
             }
-            catch { return false; }
+            catch { }
         }
 
         public static void DisconnectRcloneDrive()
         {
-            try { if (File.Exists(RcloneConfigPath)) File.Delete(RcloneConfigPath); } catch { }
+            DisconnectRcloneCloud(CloudProvider.GoogleDrive);
         }
 
         public static string FetchConnectedDriveEmail()
@@ -536,9 +686,9 @@ namespace YtDlpSimple
         {
             try
             {
-                if (!File.Exists(RcloneConfigPath)) return "";
-                string txt = File.ReadAllText(RcloneConfigPath, Encoding.UTF8);
-                Match m = Regex.Match(txt, "\"access_token\"\\s*:\\s*\"([^\"]+)\"");
+                string sec = GetRcloneConfigSection("gdrive");
+                if (string.IsNullOrEmpty(sec)) return "";
+                Match m = Regex.Match(sec, "\"access_token\"\\s*:\\s*\"([^\"]+)\"");
                 return m.Success ? m.Groups[1].Value : "";
             }
             catch { return ""; }
@@ -667,15 +817,244 @@ namespace YtDlpSimple
             return false;
         }
 
-        public static string BuildRcloneConnectArgs()
+        public static bool IsLocalWindowsPath(string input)
         {
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string s = input.Trim();
+            if (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+            if (Regex.IsMatch(s, @"^[A-Za-z]:[\\/]")) return true;
+            if (s.StartsWith(@"\\")) return true;
+            try { return Directory.Exists(s); } catch { return false; }
+        }
+
+        public static bool IsZohoExternalPublicLink(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            return input.IndexOf("zohoexternal.com/external/", StringComparison.OrdinalIgnoreCase) >= 0
+                || input.IndexOf("zohoexternal.", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool IsDropboxPublicShareLink(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            return Regex.IsMatch(input, @"dropbox\.com/(?:scl|sh|s)/", RegexOptions.IgnoreCase);
+        }
+
+        public static bool IsOneDrivePublicShareLink(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            return input.IndexOf("1drv.ms/", StringComparison.OrdinalIgnoreCase) >= 0
+                || input.IndexOf("onedrive.live.com/", StringComparison.OrdinalIgnoreCase) >= 0
+                || input.IndexOf("sharepoint.com/", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool TryParseZohoFolderUrl(string input, out string folderId)
+        {
+            folderId = "";
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string s = input.Trim();
+            if (IsZohoExternalPublicLink(s)) return false;
+            Match m = Regex.Match(s, @"workdrive\.zoho\.[a-z.]+/(?:.*/)?folders?/([A-Za-z0-9_-]{8,})", RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                folderId = m.Groups[1].Value;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryParseDropboxHomeUrl(string input, out string folderPath)
+        {
+            folderPath = "";
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string s = input.Trim();
+            Match m = Regex.Match(s, @"dropbox\.com/home(?:/([^?#]*))?", RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                string rawPath = m.Groups[1].Success ? m.Groups[1].Value : "";
+                folderPath = Uri.UnescapeDataString(rawPath).Trim('/');
+                return true;
+            }
+            return false;
+        }
+
+        public static bool DetectCloudFromInput(string input, out CloudProvider provider)
+        {
+            provider = CloudProvider.GoogleDrive;
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string s = input.Trim();
+            if (s.IndexOf("drive.google.com", StringComparison.OrdinalIgnoreCase) >= 0 || s.StartsWith("gdrive:", StringComparison.OrdinalIgnoreCase))
+            {
+                provider = CloudProvider.GoogleDrive;
+                return true;
+            }
+            if (s.IndexOf("workdrive.zoho.", StringComparison.OrdinalIgnoreCase) >= 0 || IsZohoExternalPublicLink(s) || s.StartsWith("zoho:", StringComparison.OrdinalIgnoreCase))
+            {
+                provider = CloudProvider.Zoho;
+                return true;
+            }
+            if (s.IndexOf("dropbox.com/", StringComparison.OrdinalIgnoreCase) >= 0 || s.StartsWith("dropbox:", StringComparison.OrdinalIgnoreCase))
+            {
+                provider = CloudProvider.Dropbox;
+                return true;
+            }
+            if (IsOneDrivePublicShareLink(s) || s.StartsWith("onedrive:", StringComparison.OrdinalIgnoreCase))
+            {
+                provider = CloudProvider.OneDrive;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryParseCloudTarget(CloudProvider selectedProvider, string rawInput, bool allowRelativePath,
+            out CloudProvider resolvedProvider, out string remoteSpec, out string itemId, out string displayName, out bool isSingleFile, out string unsupportedError)
+        {
+            resolvedProvider = selectedProvider;
+            remoteSpec = "";
+            itemId = "";
+            displayName = "";
+            isSingleFile = false;
+            unsupportedError = "";
+
+            if (string.IsNullOrWhiteSpace(rawInput)) return false;
+            string s = rawInput.Trim();
+            if (IsLocalWindowsPath(s)) return false;
+
+            if (IsZohoExternalPublicLink(s))
+            {
+                resolvedProvider = CloudProvider.Zoho;
+                unsupportedError = "Link externo público do Zoho (zohoexternal.com) não funciona via CLI, mesmo conectado. Baixe pelo navegador ou use um link da sua conta (workdrive.zoho.com/folder/...).";
+                return false;
+            }
+            if (IsDropboxPublicShareLink(s))
+            {
+                resolvedProvider = CloudProvider.Dropbox;
+                unsupportedError = "Links públicos do Dropbox (/scl/ ou /sh/) não funcionam direto. Salve a pasta na sua conta e cole dropbox.com/home/... ou o caminho (ex: Pasta/Subpasta).";
+                return false;
+            }
+            if (IsOneDrivePublicShareLink(s))
+            {
+                resolvedProvider = CloudProvider.OneDrive;
+                unsupportedError = "Links públicos do OneDrive (1drv.ms) não funcionam direto. Adicione o atalho ao seu OneDrive e digite o caminho da pasta (ex: Projetos/Brutos).";
+                return false;
+            }
+
+            // Google Drive strict URL (always recognized regardless of active provider chip)
+            string gId;
+            bool gFile;
+            if (TryParseGoogleDriveUrlStrict(s, out gId, out gFile))
+            {
+                resolvedProvider = CloudProvider.GoogleDrive;
+                itemId = gId;
+                isSingleFile = gFile;
+                remoteSpec = "gdrive,root_folder_id=" + gId + ":";
+                return true;
+            }
+
+            // Zoho internal folder URL
+            string zId;
+            if (TryParseZohoFolderUrl(s, out zId))
+            {
+                resolvedProvider = CloudProvider.Zoho;
+                itemId = zId;
+                remoteSpec = "zoho,root_folder_id=" + zId + ":";
+                displayName = "Zoho (" + zId.Substring(0, Math.Min(8, zId.Length)) + ")";
+                return true;
+            }
+
+            // Dropbox /home/ URL
+            string dbxPath;
+            if (TryParseDropboxHomeUrl(s, out dbxPath))
+            {
+                resolvedProvider = CloudProvider.Dropbox;
+                itemId = dbxPath;
+                remoteSpec = "dropbox:" + dbxPath;
+                displayName = ExtractRemoteLeafName(dbxPath, "Dropbox (Raiz)");
+                return true;
+            }
+
+            // Explicit rclone prefix (gdrive:, onedrive:, dropbox:, zoho:)
+            Match mPrefix = Regex.Match(s, @"^(gdrive|onedrive|dropbox|zoho):(.*)$", RegexOptions.IgnoreCase);
+            if (mPrefix.Success)
+            {
+                resolvedProvider = ParseCloudKey(mPrefix.Groups[1].Value);
+                string rel = mPrefix.Groups[2].Value.Trim().Replace('\\', '/').TrimStart('/');
+                itemId = rel;
+                remoteSpec = GetCloudRemoteName(resolvedProvider) + ":" + rel;
+                displayName = ExtractRemoteLeafName(rel, GetCloudShortName(resolvedProvider) + " (Raiz)");
+                return true;
+            }
+
+            // Any other unrecognized HTTP(S) URL
+            if (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                unsupportedError = "Link não suportado. Use Google Drive (link de pasta/arquivo), Zoho interno (workdrive.zoho.com/folder/...), Dropbox (/home/...) ou o caminho da pasta na nuvem.";
+                return false;
+            }
+
+            // Google Drive bare ID fallback
+            if (selectedProvider == CloudProvider.GoogleDrive)
+            {
+                if (ParseGoogleDriveLink(s, out gId, out gFile))
+                {
+                    resolvedProvider = CloudProvider.GoogleDrive;
+                    itemId = gId;
+                    isSingleFile = gFile;
+                    remoteSpec = "gdrive,root_folder_id=" + gId + ":";
+                    return true;
+                }
+                return false;
+            }
+
+            // Relative cloud folder path for OneDrive / Dropbox / Zoho (e.g. "Projetos/Brutos" or "/")
+            if (allowRelativePath)
+            {
+                string rel = s.Replace('\\', '/').Trim().TrimStart('/');
+                resolvedProvider = selectedProvider;
+                itemId = rel;
+                remoteSpec = GetCloudRemoteName(selectedProvider) + ":" + rel;
+                displayName = ExtractRemoteLeafName(rel, GetCloudShortName(selectedProvider) + " (Raiz)");
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string ExtractRemoteLeafName(string relPath, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(relPath)) return fallback;
+            string cleaned = relPath.Trim('/');
+            if (string.IsNullOrEmpty(cleaned)) return fallback;
+            int idx = cleaned.LastIndexOf('/');
+            return (idx >= 0 && idx < cleaned.Length - 1) ? cleaned.Substring(idx + 1) : cleaned;
+        }
+
+        public static string BuildRcloneConnectArgs(CloudProvider provider)
+        {
+            if (provider == CloudProvider.OneDrive)
+            {
+                return "config create onedrive onedrive --no-output --config " + QuoteArg(RcloneConfigPath);
+            }
+            if (provider == CloudProvider.Dropbox)
+            {
+                return "config create dropbox dropbox --no-output --config " + QuoteArg(RcloneConfigPath);
+            }
+            if (provider == CloudProvider.Zoho)
+            {
+                return "config create zoho zoho region com --no-output --config " + QuoteArg(RcloneConfigPath);
+            }
             return "config create gdrive drive scope drive --no-output --config " + QuoteArg(RcloneConfigPath);
         }
 
-        public static string BuildRcloneSizeArgs(string folderId)
+        public static string BuildRcloneConnectArgs()
+        {
+            return BuildRcloneConnectArgs(CloudProvider.GoogleDrive);
+        }
+
+        public static string BuildRcloneSizeArgs(string remoteSpec)
         {
             return "size --json --fast-list --config " + QuoteArg(RcloneConfigPath)
-                + " " + QuoteArg("gdrive,root_folder_id=" + folderId + ":");
+                + " " + QuoteArg(remoteSpec);
         }
 
         public static string BuildRcloneCopyArgs(RcloneJobOptions o)
@@ -683,8 +1062,10 @@ namespace YtDlpSimple
             List<string> args = new List<string>();
             int transfers = o.Transfers > 0 ? o.Transfers : 4;
             int checkers = Math.Max(8, transfers * 2);
+            bool involvesGdrive = (o.SourceProvider == CloudProvider.GoogleDrive && o.Mode != RcloneTransferMode.PcToDrive)
+                || (o.DestinationProvider == CloudProvider.GoogleDrive && o.Mode != RcloneTransferMode.DriveToPc);
 
-            if (o.IsSingleFile && o.Mode != RcloneTransferMode.PcToDrive)
+            if (o.IsSingleFile && o.SourceProvider == CloudProvider.GoogleDrive && o.Mode != RcloneTransferMode.PcToDrive)
             {
                 args.Add("backend copyid");
                 args.Add("--config");
@@ -695,7 +1076,9 @@ namespace YtDlpSimple
                 args.Add("--drive-acknowledge-abuse");
                 if (o.Mode == RcloneTransferMode.DriveToDrive)
                 {
-                    args.Add("--drive-server-side-across-configs");
+                    args.Add(o.DestinationProvider == CloudProvider.GoogleDrive
+                        ? "--drive-server-side-across-configs"
+                        : "--server-side-across-configs");
                 }
                 else if (!string.IsNullOrWhiteSpace(o.BwLimit))
                 {
@@ -705,7 +1088,7 @@ namespace YtDlpSimple
                 args.Add("gdrive:");
                 args.Add(QuoteArg(o.SourceDriveId));
                 string destTarget = o.Mode == RcloneTransferMode.DriveToDrive
-                    ? ("gdrive,root_folder_id=" + o.DestinationDriveId + ":/")
+                    ? AppendRemoteSubfolder(o.DestinationRemoteSpec, "")
                     : (o.DestinationFolder.TrimEnd('\\', '/') + "/");
                 args.Add(QuoteArg(destTarget));
                 return string.Join(" ", args.ToArray());
@@ -720,10 +1103,15 @@ namespace YtDlpSimple
             args.Add("--stats=1s");
             args.Add("--stats-one-line");
             args.Add("--stats-log-level=NOTICE");
-            args.Add("--drive-acknowledge-abuse");
+            if (involvesGdrive)
+            {
+                args.Add("--drive-acknowledge-abuse");
+            }
             if (o.Mode == RcloneTransferMode.DriveToDrive)
             {
-                args.Add("--drive-server-side-across-configs");
+                args.Add((o.SourceProvider == CloudProvider.GoogleDrive && o.DestinationProvider == CloudProvider.GoogleDrive)
+                    ? "--drive-server-side-across-configs"
+                    : "--server-side-across-configs");
             }
             else if (!string.IsNullOrWhiteSpace(o.BwLimit))
             {
@@ -741,13 +1129,19 @@ namespace YtDlpSimple
         public static string BuildRcloneCheckArgs(RcloneJobOptions o)
         {
             List<string> args = new List<string>();
+            bool involvesGdrive = (o.SourceProvider == CloudProvider.GoogleDrive && o.Mode != RcloneTransferMode.PcToDrive)
+                || (o.DestinationProvider == CloudProvider.GoogleDrive && o.Mode != RcloneTransferMode.DriveToPc);
+
             args.Add("check");
             args.Add("--config");
             args.Add(QuoteArg(RcloneConfigPath));
             args.Add("--one-way");
             args.Add("--fast-list");
             args.Add("--checkers=8");
-            args.Add("--drive-acknowledge-abuse");
+            if (involvesGdrive)
+            {
+                args.Add("--drive-acknowledge-abuse");
+            }
 
             string srcSpec, dstSpec;
             BuildRcloneEndpoints(o, out srcSpec, out dstSpec);
@@ -756,22 +1150,39 @@ namespace YtDlpSimple
             return string.Join(" ", args.ToArray());
         }
 
+        private static string AppendRemoteSubfolder(string remoteSpec, string sub)
+        {
+            string baseSpec = string.IsNullOrEmpty(remoteSpec) ? "gdrive:" : remoteSpec;
+            if (string.IsNullOrEmpty(sub))
+            {
+                return baseSpec.EndsWith(":") ? (baseSpec + "/") : (baseSpec.TrimEnd('/') + "/");
+            }
+            return baseSpec.EndsWith(":") ? (baseSpec + sub) : (baseSpec.TrimEnd('/') + "/" + sub);
+        }
+
         private static void BuildRcloneEndpoints(RcloneJobOptions o, out string srcSpec, out string dstSpec)
         {
             string sub = SanitizeFolderName(o.SubfolderName);
+            string resolvedSrcRemote = !string.IsNullOrEmpty(o.SourceRemoteSpec)
+                ? o.SourceRemoteSpec
+                : ("gdrive,root_folder_id=" + o.SourceDriveId + ":");
+            string resolvedDstRemote = !string.IsNullOrEmpty(o.DestinationRemoteSpec)
+                ? o.DestinationRemoteSpec
+                : ("gdrive,root_folder_id=" + o.DestinationDriveId + ":");
+
             if (o.Mode == RcloneTransferMode.PcToDrive)
             {
                 srcSpec = o.SourceLocalPath;
-                dstSpec = "gdrive,root_folder_id=" + o.DestinationDriveId + ":" + (string.IsNullOrEmpty(sub) ? "" : sub);
+                dstSpec = string.IsNullOrEmpty(sub) ? resolvedDstRemote : AppendRemoteSubfolder(resolvedDstRemote, sub);
             }
             else if (o.Mode == RcloneTransferMode.DriveToDrive)
             {
-                srcSpec = "gdrive,root_folder_id=" + o.SourceDriveId + ":";
-                dstSpec = "gdrive,root_folder_id=" + o.DestinationDriveId + ":" + (string.IsNullOrEmpty(sub) ? "" : sub);
+                srcSpec = resolvedSrcRemote;
+                dstSpec = string.IsNullOrEmpty(sub) ? resolvedDstRemote : AppendRemoteSubfolder(resolvedDstRemote, sub);
             }
             else
             {
-                srcSpec = "gdrive,root_folder_id=" + o.SourceDriveId + ":";
+                srcSpec = resolvedSrcRemote;
                 dstSpec = string.IsNullOrEmpty(sub) ? o.DestinationFolder : Path.Combine(o.DestinationFolder, sub);
             }
         }
@@ -797,6 +1208,18 @@ namespace YtDlpSimple
             if (bytes < 1073741824L) return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", bytes / 1048576.0);
             if (bytes < 1099511627776L) return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB", bytes / 1073741824.0);
             return string.Format(CultureInfo.InvariantCulture, "{0:0.00} TB", bytes / 1099511627776.0);
+        }
+
+        public static string FormatElapsedDuration(TimeSpan elapsed)
+        {
+            if (elapsed.TotalSeconds < 1.0) return "< 1s";
+            int totalSec = (int)Math.Round(elapsed.TotalSeconds);
+            int hours = totalSec / 3600;
+            int mins = (totalSec % 3600) / 60;
+            int secs = totalSec % 60;
+            if (hours > 0) return string.Format("{0}h {1:00}m {2:00}s", hours, mins, secs);
+            if (mins > 0) return string.Format("{0}m {1:00}s", mins, secs);
+            return string.Format("{0}s", secs);
         }
 
         public static string GetLocalFfmpegDirIfNeeded()

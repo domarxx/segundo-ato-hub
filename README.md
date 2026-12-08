@@ -1,6 +1,6 @@
 # Segundo Ato Hub
 
-Hub minimalista de ferramentas de mídia, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**, reunindo **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads), **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) e **[rclone](https://github.com/rclone/rclone)** (transferências e verificação de pastas gigantes no Google Drive) em um único executável portátil (~258 KB).
+Hub minimalista de ferramentas de mídia, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**, reunindo **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (downloads), **[FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)** (conversão de arquivos) e **[rclone](https://github.com/rclone/rclone)** (transferências multi-nuvem e verificação de integridade) em um único executável portátil (~287 KB).
 
 <p align="center">
   <img src="assets/preview.png" alt="Segundo Ato Hub — Interface principal" width="640" />
@@ -27,17 +27,20 @@ Por usar o motor **`yt-dlp`**, o app funciona com **mais de 1.000 sites** — al
 - **Formatos:** MP4 H.264/AAC, MP4 H.265/HEVC, MP4 Remux instantâneo, **MOV ProRes 422** (DaVinci Resolve / Premiere), MKV, WEBM VP9, AVI, **GIF otimizado** e áudio (MP3, WAV, FLAC, M4A, OPUS, OGG).
 - **Ajustes rápidos:** chips de qualidade (Alta / Padrão / Leve / Copy), resolução (até 4K e **Vertical 1080x1920 Reels/Shorts**), mutar, normalizar volume (`loudnorm`), rotação, FPS e corte visual sincronizado com `ffprobe`.
 
-### Aba DRIVE (`rclone` — Pastas gigantes do Google Drive)
-- **3 fluxos automáticos no mesmo layout:** cole links ou escolha/arraste pastas locais para detectar automaticamente:
-  - **`Drive → PC`** (download retomável de pastas públicas ou privadas/compartilhadas);
-  - **`Drive → Drive`** (cópia direta *nuvem → nuvem* via `--drive-server-side-across-configs`, sem usar banda nem disco do PC);
-  - **`PC → Drive`** (upload retomável de pastas locais, inclusive arrastando a pasta direto do Explorer).
-- **Nomes e peso automáticos sem travar:** lê automaticamente os nomes reais das pastas e calcula quantidade de arquivos, tamanho total e espaço livre no disco em segundo plano.
-- **Organização e integridade:** escolha entre **`Manter pasta`** (cria a pasta original no destino) ou **`Só arquivos`**, e use o botão de **escudo (✓)** (`rclone check`) para confirmar 100% de integridade MD5/tamanho com resumo em português.
+### Aba DRIVE (`rclone` — Multi-nuvem: Google Drive, OneDrive, Dropbox e Zoho)
+- **Seletor multi-nuvem:** conecte **Google Drive**, **OneDrive**, **Dropbox** e **Zoho WorkDrive** de forma independente no mesmo `rclone.conf`, com dicas flutuantes claras sobre limitações de links públicos externos.
+- **3 fluxos automáticos no mesmo layout:** cole links/caminhos ou escolha/arraste pastas locais para detectar automaticamente:
+  - **`Nuvem → PC`** (download retomável);
+  - **`Nuvem → Nuvem`** (cópia direta entre pastas ou entre nuvens diferentes via `--server-side-across-configs`);
+  - **`PC → Nuvem`** (upload retomável de pastas locais, inclusive arrastando a pasta direto do Explorer).
+- **Links recentes & Último par:** botão de histórico (🕒) em Origem e Destino com até 12 links recentes (com nome real da pasta) e restauração em 1 clique do último par `Origem → Destino`.
+- **Nomes, peso e cronômetro automáticos:** lê nomes reais e peso em segundo plano, exibe espaço livre em disco e registra o **tempo total** ao concluir qualquer operação (cópia, verificação, download ou conversão).
+- **Organização, integridade e log limpo:** escolha **`Manter pasta`** ou **`Só arquivos`**, use o **escudo (✓)** (`rclone check`) para validar integridade e veja resumos claros de erros no `>_` (incluindo `403 cannotCopyFile`), sem poluição de progresso.
 - **Auto-recuperação da porta `53682`:** se o Windows/Hyper-V/WSL reservar a porta usada no login OAuth do `rclone`, o app detecta e oferece liberar em 1 clique (Admin).
 
-### Auto-setup transparente & Auto-update
-- **Dependências sob demanda:** baixa `yt-dlp`, `FFmpeg` e `rclone` em `%LOCALAPPDATA%\SegundoAtoHub\bin\` somente após confirmação com links oficiais no GitHub.
+### Experiência, Auto-setup & Auto-update
+- **Dependências sob demanda:** baixa `yt-dlp`, `FFmpeg` e `rclone` em `%LOCALAPPDATA%\SegundoAtoHub\bin\` somente após confirmação com links oficiais; o botão de atualização no topo atualiza todos os motores instalados (`yt-dlp` + `rclone`).
+- **Qualidade de vida:** lembra automaticamente a posição da janela (compatível com múltiplos monitores) e pede confirmação antes de fechar se houver download, conversão ou cópia em andamento.
 - **Migração automática:** quem atualiza do antigo *YTDLP Simple* tem configurações, binários e login do Drive migrados automaticamente.
 - **Atualização em 1 clique:** verifica automaticamente novas Releases neste repositório.
 

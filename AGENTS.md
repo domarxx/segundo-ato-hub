@@ -1,7 +1,7 @@
 # AGENTS.md — Segundo Ato Hub (`domarxx/segundo-ato-hub`)
 
 ## 1. Visão Geral e Stack
-- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp`**, **conversão de mídia via `FFmpeg`** e **transferências/integridade no Google Drive via `rclone`** (`Drive → PC`, `Drive → Drive` e `PC → Drive`).
+- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, reunindo **downloads via `yt-dlp`**, **conversão de mídia via `FFmpeg`** e **transferências/integridade multi-nuvem via `rclone`** (`Google Drive`, `OneDrive`, `Dropbox` e `Zoho WorkDrive` — `Nuvem → PC`, `Nuvem → Nuvem` e `PC → Nuvem`).
 - **Stack:** C# 5 (.NET Framework 4.x / WinForms), compilado diretamente com o `csc.exe` nativo do Windows (`Zero-Dependency`, sem SDK externo, sem Node/Python em runtime).
 - **Dependências de runtime:** Auto-gerenciadas via `ToolManager` (`bin\` ao lado do `.exe` → `%LOCALAPPDATA%\SegundoAtoHub\bin\` → `PATH` do Windows, com migração automática de `%LOCALAPPDATA%\YTDlpSimple`). Se `yt-dlp.exe`, `ffmpeg.exe` ou `rclone.exe` faltarem, exibe `DependencyPromptForm` e baixa/extrai após confirmação.
 
@@ -23,18 +23,18 @@
 ## 3. Arquitetura e Arquivos
 - `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` display + `Segoe UI` / `Segoe UI Semibold` TrueType + logo horizontal 1 linha `SegundoAto_Negativo.svg`).
 - `src/Controls.cs` — Controles 100% desenhados em GDI/GDI+ sobre o backdrop glass: `GlassPanel`, `CrispLabel` (com `LabelIconKind` vetorial para Origem/Destino), `BrandHeader`, `ElasticSegmentedControl`, `IconButton`, `ChipButton`, `RangeTrimSlider`, `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
-- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, modelos de job (`YtDlpJobOptions`, `FfmpegJobOptions`, `RcloneJobOptions`) e `ToolManager` (`yt-dlp`, `FFmpeg`, `rclone`, parser de links Google Drive, API de e-mail/nome de pasta e argumentos).
-- `src/Dialogs.cs` — Classe base `BrandedDialogForm` (backdrop, DWM dark caption, top bar e footer compartilhados) + `DependencyPromptForm`, `UpdateAvailableForm` e `PortBlockedPromptForm`.
-- `src/Program.cs` — Entry point (`Program.Main`) e núcleo da `partial class MainForm` (janela frameless `DWMWCP_ROUND`, header, abas, `ReflowLayout`, `LoadConfig`/`SaveConfig`, auto-update, auto-setup, `RunToolProcess`, `BeginBusyState`/`EndBusyState`).
+- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, modelos de job (`YtDlpJobOptions`, `FfmpegJobOptions`, `RcloneJobOptions`, `CloudProvider`) e `ToolManager` (`yt-dlp`, `FFmpeg`, `rclone`, parser multi-nuvem com detecção de links públicos não suportados, API de e-mail/nome de pasta do Google Drive e argumentos).
+- `src/Dialogs.cs` — Classe base `BrandedDialogForm` (backdrop, DWM dark caption, top bar e footer compartilhados) + `DependencyPromptForm`, `UpdateAvailableForm`, `PortBlockedPromptForm` e `ConfirmCloseBusyForm`.
+- `src/Program.cs` — Entry point (`Program.Main`) e núcleo da `partial class MainForm` (janela frameless `DWMWCP_ROUND`, persistência de posição multi-monitor, confirmação de fechamento em atividade, header, abas, `ReflowLayout`, `LoadConfig`/`SaveConfig`, auto-update, auto-setup, atualização conjunta dos motores, `RunToolProcess`, `BeginBusyState`/`EndBusyState`).
 - `src/MainForm.Download.cs` — Aba **Baixar** (`yt-dlp`), painel Avançado recolhível, timeline visual e parser de streams JSON.
 - `src/MainForm.Convert.cs` — Aba **Converter** (`FFmpeg`), presets, drag-and-drop e duração via `ffprobe`.
-- `src/MainForm.Drive.cs` — Aba **Drive** (`rclone`), OAuth com e-mail conectado, recuperação da porta `53682`, Origem e Destino unificados com detecção automática (`Drive → PC`, `Drive → Drive` e upload `PC → Drive`, inclusive drag-and-drop de pasta), auto-probe de nomes e peso em segundo plano nos títulos, guardrails de conexões (`2x`–`12x`), `Manter pasta / Só arquivos` e verificação de integridade MD5 (`rclone check`).
+- `src/MainForm.Drive.cs` — Aba **Drive** (`rclone`), seletor multi-nuvem (`Google Drive`, `OneDrive`, `Dropbox`, `Zoho`), OAuth independente por nuvem, recuperação da porta `53682`, Origem e Destino unificados (`Nuvem → PC`, `Nuvem → Nuvem` e `PC → Nuvem`), auto-probe de nomes e peso nos títulos, dicas flutuantes explícitas de limitações, guardrails de conexões (`2x`–`12x`), `Manter pasta / Só arquivos` e verificação de integridade (`rclone check`).
 - `assets/Urbanist-Black.ttf` — Fonte display oficial (embutida via `/resource:`).
 - `assets/SegundoAto_Negativo.svg` — Logotipo oficial horizontal (1 linha) da Segundo Ato (embutido via `/resource:`).
 - `assets/segundoato.ico` — Ícone multi-resolução (16–256px) gerado pelo `build.ps1`.
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato Hub.exe`.
 - `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release com `Segundo-Ato-Hub.exe` anexado a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`3.0.0`).
+- `VERSION` — Versão atual SemVer (`3.2.1`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

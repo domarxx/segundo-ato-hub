@@ -542,49 +542,85 @@ namespace YtDlpSimple
             SaveConfig();
         }
 
-        private void RunYtDlpUpdate()
+        private void RunAllToolsUpdate()
         {
             if (_isBusy) return;
-            if (!EnsureToolsReadyOrPrompt(true, false, delegate { RunYtDlpUpdate(); })) return;
+            string ytPath = ToolManager.GetYtDlpPath();
+            string rcPath = ToolManager.GetRclonePath();
+            if (string.IsNullOrEmpty(ytPath) && string.IsNullOrEmpty(rcPath))
+            {
+                if (!EnsureToolsReadyOrPrompt(true, false, delegate { RunAllToolsUpdate(); })) return;
+                ytPath = ToolManager.GetYtDlpPath();
+            }
 
             BeginBusyState("ATUALIZANDO", false, true);
-            SetStatus("Verificando atualização do yt-dlp...", false);
+            SetStatus("Verificando atualizações dos motores instalados...", false);
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string lastLine = "";
-                int code = -1;
-                try
+                List<string> results = new List<string>();
+                bool anyError = false;
+
+                if (!string.IsNullOrEmpty(ytPath))
                 {
-                    code = RunToolProcess(ToolManager.GetYtDlpPath(), "-U",
-                        delegate(string line)
-                        {
-                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
-                            RunOnUi(delegate { AppendLog(line); });
-                        },
-                        delegate(string line)
-                        {
-                            if (!string.IsNullOrWhiteSpace(line)) lastLine = line.Trim();
-                            RunOnUi(delegate { AppendLog(line); });
-                        });
+                    RunOnUi(delegate
+                    {
+                        SetStatus("Atualizando yt-dlp...", false);
+                        AppendLog("> yt-dlp -U");
+                    });
+                    int code = -1;
+                    try
+                    {
+                        code = RunToolProcess(ytPath, "-U",
+                            delegate(string line) { RunOnUi(delegate { AppendLog(line); }); },
+                            delegate(string line) { RunOnUi(delegate { AppendLog(line); }); });
+                    }
+                    catch (Exception ex) { RunOnUi(delegate { AppendLog("ERRO yt-dlp: " + ex.Message); }); }
+
+                    if (code == 0) results.Add("yt-dlp OK");
+                    else { results.Add("yt-dlp (aviso)"); anyError = true; }
                 }
-                catch (Exception ex) { lastLine = ex.Message; }
+
+                if (!string.IsNullOrEmpty(rcPath))
+                {
+                    RunOnUi(delegate
+                    {
+                        SetStatus("Atualizando rclone...", false);
+                        AppendLog("> rclone selfupdate");
+                    });
+                    int code = -1;
+                    try
+                    {
+                        code = RunToolProcess(rcPath, "selfupdate",
+                            delegate(string line) { RunOnUi(delegate { AppendLog(line); }); },
+                            delegate(string line) { RunOnUi(delegate { AppendLog(line); }); });
+                    }
+                    catch (Exception ex) { RunOnUi(delegate { AppendLog("ERRO rclone: " + ex.Message); }); }
+
+                    if (code == 0) results.Add("rclone OK");
+                    else { results.Add("rclone (aviso)"); anyError = true; }
+                }
+
+                if (!string.IsNullOrEmpty(ToolManager.GetFfmpegPath()))
+                {
+                    results.Add("FFmpeg OK");
+                }
 
                 RunOnUi(delegate
                 {
                     EndBusyState();
-
-                    if (code == 0)
+                    string summary = results.Count > 0 ? string.Join(" · ", results.ToArray()) : "Nenhum motor instalado.";
+                    if (!anyError)
                     {
                         _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("PRONTO", BrandTheme.Success);
-                        SetStatus(string.IsNullOrEmpty(lastLine) ? "yt-dlp atualizado!" : lastLine, false);
+                        SetStatus("Motores atualizados: " + summary, false);
                     }
                     else
                     {
                         _header.SetBadge("AVISO", BrandTheme.Accent);
-                        SetStatus(string.IsNullOrEmpty(lastLine) ? "Clique em >_ para ver o log da atualização." : lastLine, true);
+                        SetStatus("Atualização concluída com avisos (" + summary + "). Clique em >_.", true);
                     }
                 });
             });
@@ -734,6 +770,7 @@ namespace YtDlpSimple
 
             ThreadPool.QueueUserWorkItem(delegate
             {
+                Stopwatch sw = Stopwatch.StartNew();
                 int succeeded = 0;
                 int failed = 0;
                 string lastErrorLine = "";
@@ -790,6 +827,9 @@ namespace YtDlpSimple
                     else if (!_cancelRequested) failed++;
                 }
 
+                sw.Stop();
+                string elapsedStr = ToolManager.FormatElapsedDuration(sw.Elapsed);
+
                 RunOnUi(delegate
                 {
                     EndBusyState();
@@ -798,21 +838,24 @@ namespace YtDlpSimple
                     {
                         _progressBar.Value = 0;
                         _header.SetBadge("CANCELADO", BrandTheme.MutedForeground);
-                        SetStatus("Download cancelado.", false);
+                        SetStatus("Download cancelado após " + elapsedStr + ".", false);
                     }
                     else if (failed == 0)
                     {
                         _progressBar.FillColor = BrandTheme.Accent;
                         _progressBar.Value = 100;
                         _header.SetBadge("CONCLUÍDO", BrandTheme.Success);
-                        SetStatus(urls.Count > 1 ? string.Format("Fila concluída ({0} baixados)!", succeeded) : "Download concluído!", false);
+                        AppendLog("✓ Tempo total: " + elapsedStr);
+                        SetStatus(urls.Count > 1
+                            ? string.Format("Fila concluída ({0} baixados em {1})!", succeeded, elapsedStr)
+                            : ("Download concluído em " + elapsedStr + "!"), false);
                     }
                     else
                     {
                         _progressBar.FillColor = BrandTheme.Accent;
                         _header.SetBadge("ERRO", BrandTheme.Accent);
                         string msg = urls.Count > 1
-                            ? string.Format("Concluído com erros: {0} OK, {1} falhas. Clique em >_ para ver o log.", succeeded, failed)
+                            ? string.Format("Concluído com erros: {0} OK, {1} falhas ({2}). Clique em >_ para ver o log.", succeeded, failed, elapsedStr)
                             : (string.IsNullOrEmpty(lastErrorLine) ? "Erro no download. Clique em >_ para ver o log." : lastErrorLine);
                         SetStatus(msg, true);
                     }

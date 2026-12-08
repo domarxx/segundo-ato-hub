@@ -396,4 +396,74 @@ namespace YtDlpSimple
             PerformAutoScale();
         }
     }
+
+    class ConfirmCloseBusyForm : BrandedDialogForm
+    {
+        public ConfirmCloseBusyForm(string activeTaskDescription)
+            : base("Operação em andamento", FormStartPosition.CenterParent)
+        {
+            SuspendLayout();
+
+            int margin = 24;
+            int contentW = 446;
+            int fullW = contentW + (margin * 2);
+
+            AddBrandedTopBar(fullW, margin, "OPERAÇÃO EM ANDAMENTO");
+
+            int y = 72;
+
+            Label lblIntro = new Label();
+            lblIntro.Text = "Você ainda tem uma tarefa em andamento (" + activeTaskDescription + ").\nSe fechar a janela agora, ela será interrompida imediatamente.";
+            lblIntro.Font = BrandAssets.CreateBodyFont(9.0f, FontStyle.Regular);
+            lblIntro.ForeColor = BrandTheme.Foreground;
+            lblIntro.BackColor = Color.Transparent;
+            lblIntro.Location = new Point(margin, y);
+            lblIntro.Size = new Size(contentW, 48);
+            Controls.Add(lblIntro);
+            y += 56;
+
+            GlassPanel card = new GlassPanel();
+            card.DrawGlassCard = true;
+            card.CornerRadius = 10f;
+            card.Location = new Point(margin, y);
+            card.Size = new Size(contentW, 56);
+
+            Label lblHint = new Label();
+            lblHint.Text = "Arquivos já concluídos permanecem salvos. Downloads e cópias do Google Drive podem ser retomados de onde pararam depois.";
+            lblHint.Font = BrandAssets.CreateBodyFont(8.2f, FontStyle.Regular);
+            lblHint.ForeColor = BrandTheme.MutedForeground;
+            lblHint.BackColor = Color.Transparent;
+            lblHint.Location = new Point(14, 11);
+            lblHint.Size = new Size(contentW - 28, 36);
+            card.Controls.Add(lblHint);
+
+            Controls.Add(card);
+            y += card.Height + 18;
+
+            int gap = 10;
+            int closeW = 158;
+            int keepW = contentW - closeW - gap;
+
+            PillButton btnKeep = new PillButton();
+            btnKeep.Text = "CONTINUAR ABERTO";
+            btnKeep.ButtonStyle = PillButtonStyle.Accent;
+            btnKeep.UseDisplayFont = true;
+            btnKeep.Location = new Point(margin, y);
+            btnKeep.Size = new Size(keepW, 42);
+            btnKeep.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(btnKeep);
+
+            PillButton btnClose = new PillButton();
+            btnClose.Text = "Fechar assim mesmo";
+            btnClose.ButtonStyle = PillButtonStyle.Secondary;
+            btnClose.Location = new Point(margin + keepW + gap, y);
+            btnClose.Size = new Size(closeW, 42);
+            btnClose.Click += delegate { DialogResult = DialogResult.OK; Close(); };
+            Controls.Add(btnClose);
+
+            ClientSize = new Size(fullW, y + 42 + 22);
+            ResumeLayout(true);
+            PerformAutoScale();
+        }
+    }
 }

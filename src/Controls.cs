@@ -1611,7 +1611,8 @@ namespace YtDlpSimple
         SameFolder,
         MuteAudio,
         NormalizeAudio,
-        VerifyCheck
+        VerifyCheck,
+        History
     }
 
     // Compact CRM-style vector icon button with smooth hover/press feedback and accessible label
@@ -1913,6 +1914,17 @@ namespace YtDlpSimple
                             new PointF(cx + 2.8f, cy - 1.6f)
                         });
                         break;
+
+                    case IconKind.History:
+                        // Clock circle + hands (recent links history)
+                        g.DrawEllipse(p, cx - 6.0f, cy - 6.0f, 12.0f, 12.0f);
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(cx, cy - 3.4f),
+                            new PointF(cx, cy + 0.2f),
+                            new PointF(cx + 2.8f, cy + 1.8f)
+                        });
+                        break;
                 }
             }
         }
@@ -1921,6 +1933,67 @@ namespace YtDlpSimple
         {
             if (disposing && _animTimer != null) { _animTimer.Stop(); _animTimer.Dispose(); }
             base.Dispose(disposing);
+        }
+    }
+
+    // Dark glass ContextMenuStrip renderer matching Segundo Ato /crm palette
+    class DarkMenuRenderer : ToolStripProfessionalRenderer
+    {
+        public DarkMenuRenderer() : base(new DarkMenuColors()) { }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            Rectangle r = new Rectangle(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb(46, BrandTheme.Accent)))
+                using (Pen bp = new Pen(Color.FromArgb(120, BrandTheme.Accent), 1f))
+                using (GraphicsPath gp = BrandAssets.CreateRoundedRect(r, 6f))
+                {
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    e.Graphics.FillPath(sb, gp);
+                    e.Graphics.DrawPath(bp, gp);
+                }
+            }
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (Pen p = new Pen(Color.FromArgb(36, 255, 255, 255), 1f))
+            {
+                e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (!e.Item.Enabled)
+            {
+                e.TextColor = BrandTheme.MutedForeground;
+            }
+            else if (e.Item.Tag as string == "danger")
+            {
+                e.TextColor = BrandTheme.ErrorText;
+            }
+            else if (e.Item.Tag as string == "pair")
+            {
+                e.TextColor = BrandTheme.Foreground;
+            }
+            else
+            {
+                e.TextColor = BrandTheme.Foreground;
+            }
+            base.OnRenderItemText(e);
+        }
+
+        private class DarkMenuColors : ProfessionalColorTable
+        {
+            public override Color ToolStripDropDownBackground { get { return Color.FromArgb(18, 18, 24); } }
+            public override Color MenuBorder { get { return Color.FromArgb(52, 255, 255, 255); } }
+            public override Color ImageMarginGradientBegin { get { return Color.FromArgb(18, 18, 24); } }
+            public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(18, 18, 24); } }
+            public override Color ImageMarginGradientEnd { get { return Color.FromArgb(18, 18, 24); } }
         }
     }
 
