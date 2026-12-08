@@ -612,6 +612,9 @@ namespace YtDlpSimple
         public event EventHandler SelectedIndexChanged;
 
         private string[] _labels;
+        private string[] _tooltips;
+        private ToolTip _tipHost;
+        private int _lastTipIndex = -1;
         private int _selectedIndex = 0;
         private int _hoverIndex = -1;
 
@@ -656,6 +659,13 @@ namespace YtDlpSimple
         public void SetSelectedIndexImmediate(int idx)
         {
             SelectIndex(idx, false);
+        }
+
+        public void SetTooltips(ToolTip tip, string[] tips)
+        {
+            _tipHost = tip;
+            _tooltips = tips;
+            _lastTipIndex = -1;
         }
 
         public void SetLabels(string[] labels, int selectedIndex)
@@ -781,13 +791,23 @@ namespace YtDlpSimple
             {
                 if (GetSegmentRect(i).Contains(e.X, e.Y)) { found = i; break; }
             }
-            if (found != _hoverIndex) { _hoverIndex = found; Invalidate(); }
+            if (found != _hoverIndex)
+            {
+                _hoverIndex = found;
+                Invalidate();
+                if (_tipHost != null && _tooltips != null && found != _lastTipIndex)
+                {
+                    _lastTipIndex = found;
+                    string text = (found >= 0 && found < _tooltips.Length) ? _tooltips[found] : "";
+                    _tipHost.SetToolTip(this, text);
+                }
+            }
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hoverIndex != -1) { _hoverIndex = -1; Invalidate(); }
+            if (_hoverIndex != -1) { _hoverIndex = -1; _lastTipIndex = -1; Invalidate(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

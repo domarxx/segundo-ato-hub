@@ -643,6 +643,11 @@ namespace YtDlpSimple
         public bool PackagesChanged { get; private set; }
 
         public SettingsForm(List<string> allTabKeys, List<string> allTabLabels, List<string> hiddenTabs)
+            : this(allTabKeys, allTabLabels, null, hiddenTabs)
+        {
+        }
+
+        public SettingsForm(List<string> allTabKeys, List<string> allTabLabels, List<string> allTabDescriptions, List<string> hiddenTabs)
             : base("Configurações · Segundo Ato Hub", FormStartPosition.CenterParent)
         {
             HiddenTabsResult = new List<string>(hiddenTabs ?? new List<string>());
@@ -710,7 +715,11 @@ namespace YtDlpSimple
             tabsCard.DrawGlassCard = true;
             tabsCard.CornerRadius = 10f;
             tabsCard.Location = new Point(margin, y);
-            tabsCard.Size = new Size(contentW, 74);
+            tabsCard.Size = new Size(contentW, 96);
+
+            ToolTip tabTip = new ToolTip();
+            tabTip.InitialDelay = 200;
+            tabTip.AutoPopDelay = 12000;
 
             Label lblTabsTitle = new Label();
             lblTabsTitle.Text = "ABAS VISÍVEIS (OCULTE O QUE VOCÊ NÃO USA)";
@@ -721,17 +730,36 @@ namespace YtDlpSimple
             lblTabsTitle.Size = new Size(_cardInnerW, 16);
             tabsCard.Controls.Add(lblTabsTitle);
 
+            Label lblTabDesc = new Label();
+            lblTabDesc.Text = (allTabDescriptions != null && allTabDescriptions.Count > 0)
+                ? (allTabLabels[0] + " — " + allTabDescriptions[0])
+                : "Passe o mouse sobre uma aba para ver o que ela faz.";
+            lblTabDesc.Font = BrandAssets.CreateBodyFont(7.6f, FontStyle.Regular);
+            lblTabDesc.ForeColor = BrandTheme.MutedForeground;
+            lblTabDesc.BackColor = Color.Transparent;
+            lblTabDesc.AutoEllipsis = true;
+            lblTabDesc.Location = new Point(14, 67);
+            lblTabDesc.Size = new Size(_cardInnerW, 18);
+            tabsCard.Controls.Add(lblTabDesc);
+
             int tabX = 14;
             int perTabW = _cardInnerW / Math.Max(1, allTabKeys.Count);
             for (int i = 0; i < allTabKeys.Count; i++)
             {
                 string key = allTabKeys[i];
                 string label = allTabLabels[i];
+                string desc = (allTabDescriptions != null && i < allTabDescriptions.Count) ? allTabDescriptions[i] : "";
                 CleanCheckBox chk = new CleanCheckBox();
                 chk.Text = label;
                 chk.Checked = !HiddenTabsResult.Contains(key);
                 chk.Location = new Point(tabX, 37);
                 chk.Size = new Size(perTabW - 4, 24);
+                if (!string.IsNullOrEmpty(desc))
+                {
+                    tabTip.SetToolTip(chk, label + ": " + desc);
+                    string capturedDesc = label + " — " + desc;
+                    chk.MouseEnter += delegate { lblTabDesc.Text = capturedDesc; };
+                }
                 chk.CheckedChanged += delegate
                 {
                     int checkedCount = 0;

@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "4.0.0";
+        public const string Version = "4.0.1";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("4.0.0.0")]
-[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.0.1.0")]
+[assembly: AssemblyFileVersion("4.0.1.0")]
 
 namespace YtDlpSimple
 {
@@ -101,6 +101,9 @@ namespace YtDlpSimple
         private PillButton _btnAppUpdate;
         private IconButton _btnUpdateYtDlp;
         private IconButton _btnSettings;
+        private CrispLabel _lblTabHint;
+        private Label _btnCloseTabHint;
+        private bool _showTabHint = true;
         private GlassPanel _mainCard;
 
         // Shared footer
@@ -295,6 +298,34 @@ namespace YtDlpSimple
             _tip.SetToolTip(_btnUpdateYtDlp, "Atualizar todos os motores instalados (yt-dlp, rclone e gallery-dl)");
             _tip.SetToolTip(_btnAppUpdate, "Há uma nova versão do aplicativo disponível no GitHub");
 
+            // Subtle 1-line description below tabs (dismissible via ×)
+            _lblTabHint = new CrispLabel();
+            _lblTabHint.Font = BrandAssets.CreateBodyFont(7.7f, FontStyle.Regular);
+            _lblTabHint.ForeColor = BrandTheme.MutedForeground;
+            _lblTabHint.Location = new Point(margin + S(2), S(104));
+            _lblTabHint.Size = new Size(cardW - S(24), S(16));
+            Controls.Add(_lblTabHint);
+
+            _btnCloseTabHint = new Label();
+            _btnCloseTabHint.Text = "×";
+            _btnCloseTabHint.Font = BrandAssets.CreateBodyFont(9.5f, FontStyle.Regular);
+            _btnCloseTabHint.ForeColor = BrandTheme.MutedForeground;
+            _btnCloseTabHint.BackColor = Color.Transparent;
+            _btnCloseTabHint.TextAlign = ContentAlignment.MiddleCenter;
+            _btnCloseTabHint.Cursor = Cursors.Hand;
+            _btnCloseTabHint.Location = new Point(margin + cardW - S(18), S(102));
+            _btnCloseTabHint.Size = new Size(S(18), S(18));
+            _btnCloseTabHint.MouseEnter += delegate { _btnCloseTabHint.ForeColor = BrandTheme.Foreground; };
+            _btnCloseTabHint.MouseLeave += delegate { _btnCloseTabHint.ForeColor = BrandTheme.MutedForeground; };
+            _btnCloseTabHint.Click += delegate
+            {
+                _showTabHint = false;
+                ReflowLayout();
+                SaveConfig();
+            };
+            Controls.Add(_btnCloseTabHint);
+            _tip.SetToolTip(_btnCloseTabHint, "Ocultar descrição da aba");
+
             // Main CRM Glass Surface Card (.crm-surface)
             _mainCard = new GlassPanel();
             _mainCard.DrawGlassCard = true;
@@ -382,23 +413,36 @@ namespace YtDlpSimple
             return "Baixar";
         }
 
+        private static string GetTabDescription(ActiveTab tab)
+        {
+            if (tab == ActiveTab.Download) return "Baixa vídeos, áudios, imagens, galerias e torrents de mais de 1.000 sites (YouTube, Instagram, etc.).";
+            if (tab == ActiveTab.Convert) return "Converte vídeos, áudios e imagens, otimiza peso, corta silêncios e faz upscale IA.";
+            if (tab == ActiveTab.Files) return "Extrai ou cria arquivos .zip, .7z e .rar, além de comprimir, juntar ou dividir PDFs.";
+            if (tab == ActiveTab.Drive) return "Copia e sincroniza pastas entre Google Drive, OneDrive, Dropbox, Zoho e seu PC.";
+            if (tab == ActiveTab.Adobe) return "Dispara automações e ferramentas HUB2ATO direto no Adobe After Effects aberto.";
+            return "";
+        }
+
         private void RebuildVisibleTabs()
         {
             ActiveTab[] all = new ActiveTab[] { ActiveTab.Download, ActiveTab.Convert, ActiveTab.Files, ActiveTab.Drive, ActiveTab.Adobe };
             _visibleTabs.Clear();
             List<string> labels = new List<string>();
+            List<string> tips = new List<string>();
             for (int i = 0; i < all.Length; i++)
             {
                 if (!_hiddenTabKeys.Contains(GetTabKey(all[i])))
                 {
                     _visibleTabs.Add(all[i]);
                     labels.Add(GetTabLabel(all[i]));
+                    tips.Add(GetTabLabel(all[i]) + ": " + GetTabDescription(all[i]));
                 }
             }
             if (_visibleTabs.Count == 0)
             {
                 _visibleTabs.Add(ActiveTab.Download);
                 labels.Add("Baixar");
+                tips.Add("Baixar: " + GetTabDescription(ActiveTab.Download));
             }
 
             int activeIdx = _visibleTabs.IndexOf(_activeTab);
@@ -414,6 +458,8 @@ namespace YtDlpSimple
             int segW = Math.Min(maxSegW, Math.Max(S(120), _visibleTabs.Count * S(98)));
             _segmentedTabs.Width = segW;
             _segmentedTabs.SetLabels(labels.ToArray(), activeIdx);
+            _segmentedTabs.SetTooltips(_tip, tips.ToArray());
+            if (_lblTabHint != null) _lblTabHint.Text = GetTabDescription(_activeTab);
 
             _panelDownload.Visible = (_activeTab == ActiveTab.Download);
             _panelConvert.Visible = (_activeTab == ActiveTab.Convert);
@@ -428,7 +474,15 @@ namespace YtDlpSimple
             if (_isBusy) return;
             List<string> keys = new List<string>(new string[] { "baixar", "midia", "arquivos", "drive", "adobe" });
             List<string> labels = new List<string>(new string[] { "Baixar", "Mídia", "Arquivos", "Drive", "Adobe" });
-            using (SettingsForm dlg = new SettingsForm(keys, labels, _hiddenTabKeys))
+            List<string> descs = new List<string>(new string[]
+            {
+                GetTabDescription(ActiveTab.Download),
+                GetTabDescription(ActiveTab.Convert),
+                GetTabDescription(ActiveTab.Files),
+                GetTabDescription(ActiveTab.Drive),
+                GetTabDescription(ActiveTab.Adobe)
+            });
+            using (SettingsForm dlg = new SettingsForm(keys, labels, descs, _hiddenTabKeys))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
@@ -475,6 +529,7 @@ namespace YtDlpSimple
             _panelFiles.Visible = (tab == ActiveTab.Files);
             _panelDrive.Visible = (tab == ActiveTab.Drive);
             _panelAdobe.Visible = (tab == ActiveTab.Adobe);
+            if (_lblTabHint != null) _lblTabHint.Text = GetTabDescription(tab);
             if (tab == ActiveTab.Drive)
             {
                 UpdateDriveAccountUi();
@@ -604,6 +659,14 @@ namespace YtDlpSimple
             dy += _btnDownload.Height + S(2);
             _panelDownload.Height = dy;
 
+            // Subtle tab description bar below segmented control
+            if (_lblTabHint != null && _btnCloseTabHint != null)
+            {
+                _lblTabHint.Visible = _showTabHint;
+                _btnCloseTabHint.Visible = _showTabHint;
+                _mainCard.Location = new Point(margin, _showTabHint ? S(126) : S(110));
+            }
+
             // Size main CRM Glass Card tightly around active tab
             GlassPanel activePanel = (_activeTab == ActiveTab.Download) ? _panelDownload
                 : (_activeTab == ActiveTab.Convert ? _panelConvert
@@ -724,6 +787,10 @@ namespace YtDlpSimple
                         {
                             _customAfterEffectsPath = val;
                         }
+                        else if (key == "hide_tab_hint")
+                        {
+                            _showTabHint = (val != "1");
+                        }
                         else if (key == "win_x")
                         {
                             int xVal;
@@ -798,6 +865,7 @@ namespace YtDlpSimple
                 sb.AppendLine("drive_cloud=" + ToolManager.GetCloudKey(_selectedCloud));
                 if (_hasCustomTabPrefs) sb.AppendLine("hidden_tabs=" + string.Join(",", _hiddenTabKeys.ToArray()));
                 if (!string.IsNullOrEmpty(_customAfterEffectsPath)) sb.AppendLine("ae_path=" + _customAfterEffectsPath);
+                if (!_showTabHint) sb.AppendLine("hide_tab_hint=1");
                 sb.AppendLine("format=" + fmtKey);
                 if (WindowState == FormWindowState.Normal && IsWindowPositionVisible(Location.X, Location.Y))
                 {
