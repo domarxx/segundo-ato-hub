@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "4.0.2";
+        public const string Version = "4.1.0";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";
@@ -390,6 +390,9 @@ namespace YtDlpSimple
         public const string SevenZipPackageUrl = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe";
         public const string PdfCpuRepoUrl = "https://github.com/pdfcpu/pdfcpu";
         public const string PdfCpuDownloadUrl = "https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Windows_x86_64.zip";
+        public const string WhisperRepoUrl = "https://github.com/ggml-org/whisper.cpp";
+        public const string WhisperDownloadUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip";
+        public const string WhisperModelUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
 
         public static string RcloneConfigPath
         {
@@ -470,6 +473,11 @@ namespace YtDlpSimple
         public static string RealEsrganDir
         {
             get { return Path.Combine(LocalBinDir, "realesrgan"); }
+        }
+
+        public static string WhisperDir
+        {
+            get { return Path.Combine(LocalBinDir, "whisper"); }
         }
 
         public static bool IsAdobeHostInstalled()
@@ -553,6 +561,7 @@ namespace YtDlpSimple
             list.Add(BuildDirPkg("realesrgan", "Real-ESRGAN (IA)", "Upscale IA 2x / 4x de imagens usando GPU Vulkan", RealEsrganDir, "realesrgan-ncnn-vulkan.exe", RealEsrganRepoUrl));
             list.Add(BuildSingleFilePkg("7zip", "7-Zip CLI (7z)", "Extrair e compactar .zip, .7z, .rar, .tar.gz e .iso", "7z.exe", SevenZipRepoUrl));
             list.Add(BuildSingleFilePkg("pdfcpu", "pdfcpu (PDF)", "Comprimir, juntar, dividir e extrair páginas de PDFs", "pdfcpu.exe", PdfCpuRepoUrl));
+            list.Add(BuildDirPkg("whisper", "whisper.cpp (IA)", "Legenda automática local em PT-BR (.SRT e embutida)", WhisperDir, "whisper-cli.exe", WhisperRepoUrl));
             list.Add(BuildAdobePkg());
             return list;
         }
@@ -698,6 +707,11 @@ namespace YtDlpSimple
                 if (key == "realesrgan")
                 {
                     if (Directory.Exists(RealEsrganDir)) Directory.Delete(RealEsrganDir, true);
+                    return true;
+                }
+                if (key == "whisper")
+                {
+                    if (Directory.Exists(WhisperDir)) Directory.Delete(WhisperDir, true);
                     return true;
                 }
                 if (key == "ffmpeg")
@@ -902,6 +916,19 @@ namespace YtDlpSimple
             string local = Path.Combine(RealEsrganDir, "realesrgan-ncnn-vulkan.exe");
             if (File.Exists(local)) return local;
             return ResolveToolPath("realesrgan-ncnn-vulkan.exe");
+        }
+
+        public static string GetWhisperExePath()
+        {
+            string local = Path.Combine(WhisperDir, "whisper-cli.exe");
+            if (File.Exists(local)) return local;
+            return ResolveToolPath("whisper-cli.exe");
+        }
+
+        public static string GetWhisperModelPath()
+        {
+            string local = Path.Combine(WhisperDir, "ggml-small-q5_1.bin");
+            return File.Exists(local) ? local : null;
         }
 
         public static string BuildAria2Arguments(YtDlpJobOptions o)
@@ -2127,13 +2154,22 @@ namespace YtDlpSimple
             if (isAudio)
             {
                 args.Add("-vn");
-                if (o.AudioModeKey == "loudnorm")
+                if (fmt.Key == "a_clean_voice" || fmt.Key == "a_clean_voice_mp3")
+                {
+                    args.Add("-af");
+                    args.Add(QuoteArg("afftdn=nf=-25,loudnorm=I=-14:TP=-1.5:LRA=11"));
+                }
+                else if (o.AudioModeKey == "loudnorm")
                 {
                     args.Add("-af loudnorm");
                 }
 
                 switch (fmt.Key)
                 {
+                    case "a_clean_voice":
+                        args.Add("-c:a pcm_s16le");
+                        break;
+                    case "a_clean_voice_mp3":
                     case "a_mp3":
                         args.Add("-c:a libmp3lame -b:a 320k");
                         break;
@@ -2206,6 +2242,40 @@ namespace YtDlpSimple
                 args.Add("-vf");
                 args.Add(QuoteArg(chain + ",split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"));
                 args.Add("-loop 0");
+            }
+            else if (fmt.Key == "v_vertical_blur")
+            {
+                string crf = o.QualityKey == "high" ? "19" : (o.QualityKey == "compact" ? "26" : "22");
+                args.Add("-filter_complex");
+                args.Add(QuoteArg("[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:6[bg];[0:v]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[vout]"));
+                args.Add("-map \"[vout]\" -map 0:a?");
+                if (!string.IsNullOrEmpty(o.FpsKey) && o.FpsKey != "orig") { args.Add("-r"); args.Add(o.FpsKey); }
+                args.Add("-c:v libx264 -preset medium -crf " + crf + " -pix_fmt yuv420p");
+                if (o.AudioModeKey == "mute") args.Add("-an");
+                else
+                {
+                    if (o.AudioModeKey == "loudnorm") args.Add("-af loudnorm");
+                    args.Add("-c:a aac -b:a 192k");
+                }
+                args.Add("-movflags +faststart");
+            }
+            else if (fmt.Key == "v_obs_alpha")
+            {
+                string vp9Crf = o.QualityKey == "high" ? "22" : (o.QualityKey == "compact" ? "34" : "28");
+                args.Add("-c:v libvpx-vp9 -pix_fmt yuva420p -crf " + vp9Crf + " -b:v 0 -row-mt 1 -auto-alt-ref 0");
+                if (o.AudioModeKey == "mute") args.Add("-an");
+                else args.Add("-c:a libopus -b:a 160k");
+            }
+            else if (fmt.Key == "v_demo_pr")
+            {
+                args.Add("-vf");
+                args.Add(QuoteArg("scale='min(1280,iw)':-2"));
+                args.Add("-r");
+                args.Add((!string.IsNullOrEmpty(o.FpsKey) && o.FpsKey != "orig") ? o.FpsKey : "30");
+                args.Add("-c:v libx264 -preset slower -crf 28 -pix_fmt yuv420p");
+                if (o.AudioModeKey == "mute") args.Add("-an");
+                else args.Add("-c:a aac -b:a 96k");
+                args.Add("-movflags +faststart");
             }
             else
             {

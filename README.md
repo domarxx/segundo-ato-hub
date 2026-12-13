@@ -6,7 +6,7 @@ Hub minimalista de ferramentas de mídia, arquivos, nuvem e produção criativa,
   <img src="assets/preview.png" alt="Segundo Ato Hub — Interface principal" width="640" />
 </p>
 
-## Recursos (`v4.0.0`)
+## Recursos (`v4.1.0`)
 
 ### Aba BAIXAR (`yt-dlp` · `gallery-dl` · `aria2c`)
 - **3 modos claros em chips (com detecção automática):**
@@ -14,10 +14,10 @@ Hub minimalista de ferramentas de mídia, arquivos, nuvem e produção criativa,
   - **Imagens / Galerias (`gallery-dl`):** baixa galerias inteiras (Instagram, Pinterest, Behance, ArtStation, X, Reddit, Flickr) em pasta, `.cbz`, `.zip` ou convertendo direto para `WebP`, `JPG` ou `PNG`.
   - **Arquivo / Torrent (`aria2c`):** detecta automaticamente links `magnet:?`, arquivos `.torrent` e downloads diretos pesados (`.zip`, `.iso`, `.exe`, etc.) com aceleração multi-conexão automática.
 
-### Aba MÍDIA (`FFmpeg` · `ffprobe` · `Real-ESRGAN`)
+### Aba MÍDIA (`FFmpeg` · `ffprobe` · `Real-ESRGAN` · `whisper.cpp`)
 - **Interface inteligente por contexto:** ao escolher ou arrastar vídeo, áudio, imagem ou `.cbz`, o Hub filtra automaticamente os formatos e controles que fazem sentido para aquele tipo de arquivo.
 - **Inspeção técnica automática (`ffprobe`):** assim que você carrega o arquivo, o título da Origem já exibe resolução, duração, codec e tamanho real (com detalhes completos no tooltip), e o Destino mostra uma prévia viva do resultado.
-- **Recursos criativos:** conversão de vídeo/áudio (incluindo ProRes 422 e Vertical 1080×1920), otimização de imagens (`WebP`/`JPG`/`PNG`/`AVIF`), empacotamento/otimização `.cbz`, **tamanho alvo 2-pass (`TAM. MÁX`)**, **corte automático de silêncio** e **Upscale IA 2x/4x (`Real-ESRGAN`)**.
+- **Criadores & Streamers:** **Legenda automática local em PT-BR (`whisper.cpp` `.SRT` ou embutida)**, **WEBM Transparente OBS (`VP9 Alpha`)**, **Emotes Twitch (`112/56/28px`)**, **Detector de picos de áudio (VODs)**, **Limpar Voz (`afftdn` + `-14 LUFS`)**, **Grade 3×3 de thumbnails**, **Vertical 9:16 com fundo Blur**, **Mixar trilhas OBS**, **Juntar clipes**, **Demo GitHub/PR**, **Favicon + App Icons (`.ico` + `180/192/512`)**, tamanho alvo (`TAM. MÁX`), corte de silêncio e **Upscale IA 2x/4x (`Real-ESRGAN`)**.
 
 ### Aba ARQUIVOS (`7-Zip CLI` · `pdfcpu`)
 - **Drag & Drop inteligente:** arrastar `.pdf` ou `.zip`/`.7z`/`.rar`/`.tar.gz`/`.iso` abre automaticamente na aba Arquivos.
@@ -30,6 +30,11 @@ Hub minimalista de ferramentas de mídia, arquivos, nuvem e produção criativa,
 ### Aba ADOBE (`After Effects` · `HUB2ATO`)
 - **Detecção automática inteligente:** detecta o Adobe After Effects instalado no PC e oculta automaticamente a aba se não houver instalação Adobe (pode ser reativada em Configurações).
 - **Ações rápidas + 11 módulos `HUB2ATO` embutidos:** executa scripts ExtendScript diretamente no After Effects ativo (`Distribuir X/Y`, `Auto Crop`, `Organizar Projeto`, `Aparar Quadros/Keys`, `Scooter +/-`, `Ordenar Camadas` e ferramentas de produção).
+
+### Aba DEV (Opcional · 100% Nativa)
+- **Portas (`localhost`):** lista portas TCP em escuta (`3000`, `5173`, `8080`, `5432`, etc.) com PID/processo e botão **Liberar porta**.
+- **Inspetor Offline:** formatar/minificar JSON, decodificar JWT, Base64 (texto/arquivo), UUID v4 e SHA-256/MD5 localmente.
+- **Limpeza Dev:** escaneia `node_modules`, `.next`, `dist`, `.venv` e `bin/obj` e remove selecionados em lote.
 
 ### Configurações (`⚙`), Transparência & Modo Portátil Inteligente
 - **Transparência total:** todos os motores mostram nome, tamanho real no disco e link direto para o repositório oficial no GitHub antes e depois do download.

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Segundo Ato Hub")]
 [assembly: AssemblyDescription("Hub de ferramentas de midia da Segundo Ato (yt-dlp, FFmpeg e rclone)")]
 [assembly: AssemblyCompany("Segundo Ato")]
-[assembly: AssemblyVersion("4.0.2.0")]
-[assembly: AssemblyFileVersion("4.0.2.0")]
+[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyFileVersion("4.1.0.0")]
 
 namespace YtDlpSimple
 {
@@ -87,7 +87,7 @@ namespace YtDlpSimple
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWCP_ROUND = 2;
 
-        private enum ActiveTab { Download, Convert, Files, Drive, Adobe }
+        private enum ActiveTab { Download, Convert, Files, Drive, Adobe, Dev }
 
         private Bitmap _backdropBitmap;
         private ToolTip _tip;
@@ -340,6 +340,7 @@ namespace YtDlpSimple
             BuildFilesTab(cardPad, contentW, gap, _tip);
             BuildDriveTab(cardPad, contentW, gap, _tip);
             BuildAdobeTab(cardPad, contentW, gap, _tip);
+            BuildDevTab(cardPad, contentW, gap, _tip);
 
             // Shared Footer
             _progressBar = new CleanProgressBar();
@@ -401,6 +402,7 @@ namespace YtDlpSimple
             if (tab == ActiveTab.Files) return "arquivos";
             if (tab == ActiveTab.Drive) return "drive";
             if (tab == ActiveTab.Adobe) return "adobe";
+            if (tab == ActiveTab.Dev) return "dev";
             return "baixar";
         }
 
@@ -410,6 +412,7 @@ namespace YtDlpSimple
             if (tab == ActiveTab.Files) return "Arquivos";
             if (tab == ActiveTab.Drive) return "Drive";
             if (tab == ActiveTab.Adobe) return "Adobe";
+            if (tab == ActiveTab.Dev) return "Dev";
             return "Baixar";
         }
 
@@ -420,12 +423,13 @@ namespace YtDlpSimple
             if (tab == ActiveTab.Files) return "Extrai ou cria arquivos .zip, .7z e .rar, além de comprimir, juntar ou dividir PDFs.";
             if (tab == ActiveTab.Drive) return "Copia e sincroniza pastas entre Google Drive, OneDrive, Dropbox, Zoho e seu PC.";
             if (tab == ActiveTab.Adobe) return "Dispara automações e ferramentas HUB2ATO direto no Adobe After Effects aberto.";
+            if (tab == ActiveTab.Dev) return "Libera portas localhost, inspeciona JSON/JWT/Base64/Hash offline e limpa node_modules/.venv.";
             return "";
         }
 
         private void RebuildVisibleTabs()
         {
-            ActiveTab[] all = new ActiveTab[] { ActiveTab.Download, ActiveTab.Convert, ActiveTab.Files, ActiveTab.Drive, ActiveTab.Adobe };
+            ActiveTab[] all = new ActiveTab[] { ActiveTab.Download, ActiveTab.Convert, ActiveTab.Files, ActiveTab.Drive, ActiveTab.Adobe, ActiveTab.Dev };
             _visibleTabs.Clear();
             List<string> labels = new List<string>();
             List<string> tips = new List<string>();
@@ -455,7 +459,7 @@ namespace YtDlpSimple
             int maxSegW = (_btnAppUpdate != null && _btnAppUpdate.Visible)
                 ? (_btnAppUpdate.Left - _segmentedTabs.Left - S(8))
                 : (_btnUpdateYtDlp.Left - _segmentedTabs.Left - S(8));
-            int segW = Math.Min(maxSegW, Math.Max(S(120), _visibleTabs.Count * S(98)));
+            int segW = Math.Min(maxSegW, Math.Max(S(120), _visibleTabs.Count * S(88)));
             _segmentedTabs.Width = segW;
             _segmentedTabs.SetLabels(labels.ToArray(), activeIdx);
             _segmentedTabs.SetTooltips(_tip, tips.ToArray());
@@ -466,21 +470,23 @@ namespace YtDlpSimple
             _panelFiles.Visible = (_activeTab == ActiveTab.Files);
             _panelDrive.Visible = (_activeTab == ActiveTab.Drive);
             _panelAdobe.Visible = (_activeTab == ActiveTab.Adobe);
+            _panelDev.Visible = (_activeTab == ActiveTab.Dev);
             ReflowLayout();
         }
 
         private void OpenSettingsDialog()
         {
             if (_isBusy) return;
-            List<string> keys = new List<string>(new string[] { "baixar", "midia", "arquivos", "drive", "adobe" });
-            List<string> labels = new List<string>(new string[] { "Baixar", "Mídia", "Arquivos", "Drive", "Adobe" });
+            List<string> keys = new List<string>(new string[] { "baixar", "midia", "arquivos", "drive", "adobe", "dev" });
+            List<string> labels = new List<string>(new string[] { "Baixar", "Mídia", "Arquivos", "Drive", "Adobe", "Dev" });
             List<string> descs = new List<string>(new string[]
             {
                 GetTabDescription(ActiveTab.Download),
                 GetTabDescription(ActiveTab.Convert),
                 GetTabDescription(ActiveTab.Files),
                 GetTabDescription(ActiveTab.Drive),
-                GetTabDescription(ActiveTab.Adobe)
+                GetTabDescription(ActiveTab.Adobe),
+                GetTabDescription(ActiveTab.Dev)
             });
             using (SettingsForm dlg = new SettingsForm(keys, labels, descs, _hiddenTabKeys))
             {
@@ -529,6 +535,7 @@ namespace YtDlpSimple
             _panelFiles.Visible = (tab == ActiveTab.Files);
             _panelDrive.Visible = (tab == ActiveTab.Drive);
             _panelAdobe.Visible = (tab == ActiveTab.Adobe);
+            _panelDev.Visible = (tab == ActiveTab.Dev);
             if (_lblTabHint != null) _lblTabHint.Text = GetTabDescription(tab);
             if (tab == ActiveTab.Drive)
             {
@@ -538,6 +545,10 @@ namespace YtDlpSimple
             else if (tab == ActiveTab.Adobe)
             {
                 RefreshAdobeHostUi();
+            }
+            else if (tab == ActiveTab.Dev && _lstDevPorts.Items.Count == 0)
+            {
+                RefreshDevPortsAsync();
             }
             ReflowLayout();
             ResumeLayout(false);
@@ -671,7 +682,8 @@ namespace YtDlpSimple
             GlassPanel activePanel = (_activeTab == ActiveTab.Download) ? _panelDownload
                 : (_activeTab == ActiveTab.Convert ? _panelConvert
                 : (_activeTab == ActiveTab.Files ? _panelFiles
-                : (_activeTab == ActiveTab.Drive ? _panelDrive : _panelAdobe)));
+                : (_activeTab == ActiveTab.Drive ? _panelDrive
+                : (_activeTab == ActiveTab.Adobe ? _panelAdobe : _panelDev))));
             _mainCard.Height = activePanel.Height + (cardPad * 2);
 
             // Position Shared Footer below main CRM card
@@ -1011,7 +1023,8 @@ namespace YtDlpSimple
             bool installed = (toolKey == "aria2" && !string.IsNullOrEmpty(ToolManager.GetAria2Path()))
                 || (toolKey == "realesrgan" && !string.IsNullOrEmpty(ToolManager.GetRealEsrganPath()))
                 || (toolKey == "7zip" && !string.IsNullOrEmpty(ToolManager.GetSevenZipPath()))
-                || (toolKey == "pdfcpu" && !string.IsNullOrEmpty(ToolManager.GetPdfCpuPath()));
+                || (toolKey == "pdfcpu" && !string.IsNullOrEmpty(ToolManager.GetPdfCpuPath()))
+                || (toolKey == "whisper" && !string.IsNullOrEmpty(ToolManager.GetWhisperExePath()) && !string.IsNullOrEmpty(ToolManager.GetWhisperModelPath()));
             if (installed) return true;
             if (_isBusy) return false;
 
@@ -1094,6 +1107,46 @@ namespace YtDlpSimple
                             try { File.Delete(tmpZip); } catch { }
                         }
                         else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                    }
+                    else if (toolKey == "whisper")
+                    {
+                        if (!Directory.Exists(ToolManager.WhisperDir)) Directory.CreateDirectory(ToolManager.WhisperDir);
+                        if (string.IsNullOrEmpty(ToolManager.GetWhisperExePath()))
+                        {
+                            string tmpZip = Path.Combine(ToolManager.LocalBinDir, "whisper.zip.part");
+                            RunOnUi(delegate { AppendLog("> Baixando whisper.cpp de " + ToolManager.WhisperDownloadUrl); SetStatus("Baixando motor whisper.cpp (~9 MB)...", false); });
+                            DownloadFileWithProgress(ToolManager.WhisperDownloadUrl, tmpZip, "Baixando whisper.cpp");
+                            if (!_cancelRequested)
+                            {
+                                using (ZipArchive arch = ZipFile.OpenRead(tmpZip))
+                                {
+                                    foreach (ZipArchiveEntry entry in arch.Entries)
+                                    {
+                                        if (string.IsNullOrEmpty(entry.Name)) continue;
+                                        string n = entry.Name.ToLowerInvariant();
+                                        if (n == "whisper-cli.exe" || n.EndsWith(".dll"))
+                                        {
+                                            entry.ExtractToFile(Path.Combine(ToolManager.WhisperDir, entry.Name), true);
+                                        }
+                                    }
+                                }
+                                try { File.Delete(tmpZip); } catch { }
+                            }
+                            else if (File.Exists(tmpZip)) { try { File.Delete(tmpZip); } catch { } }
+                        }
+                        if (!_cancelRequested && string.IsNullOrEmpty(ToolManager.GetWhisperModelPath()))
+                        {
+                            string modelDest = Path.Combine(ToolManager.WhisperDir, "ggml-small-q5_1.bin");
+                            string modelPart = modelDest + ".part";
+                            RunOnUi(delegate { AppendLog("> Baixando modelo PT-BR (ggml-small-q5_1.bin)..."); SetStatus("Baixando modelo IA PT-BR (~190 MB)...", false); });
+                            DownloadFileWithProgress(ToolManager.WhisperModelUrl, modelPart, "Baixando modelo Whisper");
+                            if (!_cancelRequested && File.Exists(modelPart))
+                            {
+                                if (File.Exists(modelDest)) File.Delete(modelDest);
+                                File.Move(modelPart, modelDest);
+                            }
+                            else if (File.Exists(modelPart)) { try { File.Delete(modelPart); } catch { } }
+                        }
                     }
                 }
                 catch (Exception ex) { if (!_cancelRequested) errorMsg = ex.Message; }

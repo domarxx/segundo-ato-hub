@@ -1,7 +1,7 @@
 # AGENTS.md — Segundo Ato Hub (`domarxx/segundo-ato-hub`)
 
 ## 1. Visão Geral e Stack
-- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, organizado em **5 abas**: **Baixar** (`yt-dlp`, `gallery-dl`, `aria2c`), **Mídia** (`FFmpeg`/`ffprobe`, corte de silêncio, `Real-ESRGAN` IA), **Arquivos** (`7-Zip CLI`, `pdfcpu`), **Drive** (`rclone` multi-nuvem) e **Adobe** (After Effects `HUB2ATO` ExtendScript, oculta automaticamente se não houver Adobe detectado).
+- **Propósito:** Hub minimalista, nativo e portátil para Windows com estética **Segundo Ato**, organizado em **6 abas**: **Baixar** (`yt-dlp`, `gallery-dl`, `aria2c`), **Mídia** (`FFmpeg`/`ffprobe`, corte de silêncio, `Real-ESRGAN`, `whisper.cpp` PT-BR, OBS/Clipes/Favicon), **Arquivos** (`7-Zip CLI`, `pdfcpu`), **Drive** (`rclone` multi-nuvem), **Adobe** (After Effects `HUB2ATO`) e **Dev** (Port Killer, Inspetor Offline, Limpeza Dev).
 - **Stack:** C# 5 (.NET Framework 4.x / WinForms), compilado diretamente com o `csc.exe` nativo do Windows (`Zero-Dependency`, sem SDK externo, sem Node/Python em runtime).
 - **Dependências de runtime:** 100% sob demanda via `ToolManager` (ordem: `bin\` ao lado do `.exe` → `AppDataDir\bin\` → `PATH` do Windows). Suporta **modo portátil inteligente** (`<exeDir>\dados\` em pastas portáteis sem `%LOCALAPPDATA%\SegundoAtoHub\` prévio, ou `%LOCALAPPDATA%\SegundoAtoHub\` caso contrário). Todos os pacotes exibem link oficial do GitHub no prompt e em `SettingsForm`.
 
@@ -31,10 +31,11 @@
 - `src/MainForm.Files.cs` — Aba **Arquivos** com chips táteis (sem dropdowns): **Compactar / Extrair** (`7-Zip CLI` `.zip`, `.7z`, `.rar`, `.tar.gz`, `.iso` + senha opcional) e **Ferramentas PDF** (`pdfcpu` comprimir, juntar, dividir e extrair páginas).
 - `src/MainForm.Drive.cs` — Aba **Drive** (`rclone` multi-nuvem: Google Drive, OneDrive, Dropbox, Zoho), 3 fluxos automáticos, histórico recente, último par, verificação de integridade (`rclone check`) e auto-recuperação da porta `53682`.
 - `src/MainForm.Adobe.cs` — Aba **Adobe** (`AfterFX.exe -r`): detecção do After Effects, extração sob demanda de `hub2ato_host.zip`, ações rápidas e 11 ferramentas `HUB2ATO` integradas.
+- `src/MainForm.Dev.cs` — Aba **Dev** 100% nativa: Port Killer `localhost`, Inspetor Offline (`JSON`, `JWT`, `Base64`, `UUID`, `SHA-256/MD5`) e Limpeza Dev (`node_modules`, `.next`, `.venv`, `dist`, `bin/obj`).
 - `assets/` — `Urbanist-Black.ttf`, `SegundoAto_Negativo.svg`, `segundoato.ico` e `hub2ato_host.zip` (todos embutidos via `/resource:` pelo `build.ps1`).
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato Hub.exe`.
 - `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`4.0.0`).
+- `VERSION` — Versão atual SemVer (`4.1.0`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.

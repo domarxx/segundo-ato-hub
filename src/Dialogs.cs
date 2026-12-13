@@ -301,6 +301,7 @@ namespace YtDlpSimple
             if (keys.Contains("realesrgan")) cyCard = AddBullet(card, "• Real-ESRGAN (~40 MB) — upscale IA 2x/4x de imagens (GPU Vulkan)", cyCard);
             if (keys.Contains("7zip")) cyCard = AddBullet(card, "• 7-Zip CLI (~2 MB) — extrair e compactar .zip, .7z, .rar e .tar.gz", cyCard);
             if (keys.Contains("pdfcpu")) cyCard = AddBullet(card, "• pdfcpu.exe (~7 MB) — comprimir, juntar, dividir e extrair PDFs", cyCard);
+            if (keys.Contains("whisper")) cyCard = AddBullet(card, "• whisper.cpp + modelo PT-BR (~199 MB) — legendas automáticas locais", cyCard);
 
             cyCard += 4;
             Label lblDest = new Label();
@@ -335,6 +336,7 @@ namespace YtDlpSimple
             if (keys.Contains("realesrgan")) { Controls.Add(CreateExternalLink("Real-ESRGAN  →  " + ToolManager.RealEsrganRepoUrl, ToolManager.RealEsrganRepoUrl, margin, y, 8.5f)); y += 22; }
             if (keys.Contains("7zip")) { Controls.Add(CreateExternalLink("7-Zip  →  " + ToolManager.SevenZipRepoUrl, ToolManager.SevenZipRepoUrl, margin, y, 8.5f)); y += 22; }
             if (keys.Contains("pdfcpu")) { Controls.Add(CreateExternalLink("pdfcpu  →  " + ToolManager.PdfCpuRepoUrl, ToolManager.PdfCpuRepoUrl, margin, y, 8.5f)); y += 22; }
+            if (keys.Contains("whisper")) { Controls.Add(CreateExternalLink("whisper.cpp  →  " + ToolManager.WhisperRepoUrl, ToolManager.WhisperRepoUrl, margin, y, 8.5f)); y += 22; }
 
             y += 12;
             AddActionFooter(margin, contentW, y, "OK, BAIXAR AGORA", "Desistir", 132);

@@ -962,6 +962,13 @@ namespace YtDlpSimple
                         new PointF(x + 1.5f, cy)
                     });
                 }
+                else if (key == "dev")
+                {
+                    float cy = y + sz * 0.5f;
+                    g.DrawLines(p, new PointF[] { new PointF(x + 4.2f, y + 2.5f), new PointF(x + 1.4f, cy), new PointF(x + 4.2f, y + sz - 2.5f) });
+                    g.DrawLines(p, new PointF[] { new PointF(x + sz - 4.2f, y + 2.5f), new PointF(x + sz - 1.4f, cy), new PointF(x + sz - 4.2f, y + sz - 2.5f) });
+                    g.DrawLine(p, x + sz * 0.58f, y + 2.0f, x + sz * 0.42f, y + sz - 2.0f);
+                }
                 else
                 {
                     g.DrawArc(p, x + 1.0f, y + 4.8f, 4.6f, 4.6f, 90, 180);
