@@ -894,8 +894,8 @@ namespace YtDlpSimple
                 row.HeaderLabel.ForeColor = pkg.Installed ? BrandTheme.Foreground : BrandTheme.MutedForeground;
                 row.HeaderLabel.BackColor = Color.Transparent;
                 row.HeaderLabel.Cursor = Cursors.Hand;
-                row.HeaderLabel.Location = new Point(0, 5);
-                row.HeaderLabel.Size = new Size(_cardInnerW - 180, 20);
+                row.HeaderLabel.Location = new Point(0, 4);
+                row.HeaderLabel.Size = new Size(_cardInnerW - 180, 19);
                 row.HeaderLabel.Click += delegate { ToggleAccordion(row.Key); };
                 row.Container.Controls.Add(row.HeaderLabel);
 
@@ -908,20 +908,20 @@ namespace YtDlpSimple
                 lblWeight.BackColor = Color.Transparent;
                 lblWeight.TextAlign = ContentAlignment.MiddleRight;
                 lblWeight.Cursor = Cursors.Hand;
-                lblWeight.Location = new Point(_cardInnerW - 180, 5);
-                lblWeight.Size = new Size(106, 20);
+                lblWeight.Location = new Point(_cardInnerW - 180, 4);
+                lblWeight.Size = new Size(106, 19);
                 lblWeight.Click += delegate { ToggleAccordion(row.Key); };
                 row.Container.Controls.Add(lblWeight);
 
                 row.ToggleBtn = new ChipButton("Detalhes");
-                row.ToggleBtn.Size = new Size(68, 24);
+                row.ToggleBtn.Size = new Size(68, 22);
                 row.ToggleBtn.Location = new Point(_cardInnerW - 68, 3);
                 row.ToggleBtn.Click += delegate { ToggleAccordion(row.Key); };
                 row.Container.Controls.Add(row.ToggleBtn);
 
                 row.DetailPanel = new Panel();
                 row.DetailPanel.BackColor = Color.Transparent;
-                row.DetailPanel.Location = new Point(0, 32);
+                row.DetailPanel.Location = new Point(0, 28);
                 row.DetailPanel.Size = new Size(_cardInnerW, 0);
 
                 int dy = 2;
@@ -1087,7 +1087,7 @@ namespace YtDlpSimple
                 int dh = (int)Math.Round(r.CurrentDetailHeight);
                 r.DetailPanel.Height = dh;
                 r.Container.Location = new Point(0, ry);
-                r.Container.Height = 32 + dh;
+                r.Container.Height = 28 + dh;
                 ry += r.Container.Height;
             }
             _pkgContainer.Height = ry;

@@ -382,6 +382,13 @@ namespace YtDlpSimple
             }
         }
 
+        private static bool IsSpecialVideoPreset(string key)
+        {
+            return key == "v_obs_alpha" || key == "v_vertical_blur" || key == "v_demo_pr"
+                || key == "v_mix_tracks" || key == "v_concat" || key == "v_cut_silence"
+                || key == "v_auto_burn_srt" || key == "v_thumb_grid";
+        }
+
         private void UpdateConvertControlStates()
         {
             if (_isBusy || _cmbConvFormat == null) return;
@@ -390,18 +397,19 @@ namespace YtDlpSimple
             bool isGif = (fmt != null && fmt.IsGif);
             bool isCopy = (fmt != null && fmt.IsCopy);
             bool isImage = (fmt != null && fmt.IsImage);
+            bool isSpecial = (fmt != null && IsSpecialVideoPreset(fmt.Key));
             bool isVideoOnly = !isAudio && !isImage;
 
             bool qualityControls = !isAudio && !isGif && !isCopy;
 
-            _cmbConvRes.Enabled = !isAudio;
-            _btnConvRotate.Enabled = !isAudio;
-            _btnConvFps.Enabled = isVideoOnly;
+            _cmbConvRes.Enabled = !isAudio && !isSpecial;
+            _btnConvRotate.Enabled = !isAudio && !isSpecial;
+            _btnConvFps.Enabled = isVideoOnly && !isSpecial;
             _chipQualHigh.Enabled = qualityControls;
             _chipQualBalanced.Enabled = qualityControls;
             _chipQualCompact.Enabled = qualityControls;
-            _chipQualCopy.Enabled = isVideoOnly && !isGif && !isCopy;
-            if (_txtConvTargetMb != null) _txtConvTargetMb.Enabled = isVideoOnly && !isGif && !isCopy;
+            _chipQualCopy.Enabled = isVideoOnly && !isGif && !isCopy && !isSpecial;
+            if (_txtConvTargetMb != null) _txtConvTargetMb.Enabled = isVideoOnly && !isGif && !isCopy && !isSpecial;
             _btnConvMute.Enabled = isVideoOnly && !isGif;
             _btnConvNormalize.Enabled = !isGif && !isImage;
             if (_txtConvTrimStart != null) _txtConvTrimStart.Enabled = !isImage;
@@ -636,7 +644,7 @@ namespace YtDlpSimple
                 _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_webm", "WEBM · VP9 / Opus (web)", "webm", false, false, false, false, false));
                 _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_avi", "AVI · MPEG-4", "avi", false, false, false, false, false));
                 _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_gif", "GIF animado (paleta otimizada)", "gif", false, false, true, false, false));
-                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_thumb_grid", "PNG · Grade 3x3 de capas / frames (Thumbnail)", "png", false, false, false, true, true, false));
+                _cmbConvFormat.Items.Add(new ConvertFormatPreset("v_thumb_grid", "PNG · Grade 3x3 de capas / frames (Thumbnail)", "png", false, false, false, false, true, false));
 
                 _cmbConvFormat.Items.Add(new ConvertFormatPreset("sep_ca", "── EXTRAIR ÁUDIO ──", "", true, false, false, false, true));
                 _cmbConvFormat.Items.Add(new ConvertFormatPreset("a_mp3", "MP3 · 320 kbps", "mp3", true, false, false, false, false));
@@ -850,7 +858,8 @@ namespace YtDlpSimple
             string trimStart = _txtConvTrimStart.Text.Trim();
             string trimEnd = _txtConvTrimEnd.Text.Trim();
             string audioKey = _btnConvMute.IsActive ? "mute" : (_btnConvNormalize.IsActive ? "loudnorm" : "keep");
-            double targetMb = (!fmt.IsAudioOnly && !fmt.IsGif && !fmt.IsImage) ? ToolManager.ParseTargetSizeMb(_txtConvTargetMb.Text) : 0;
+            double targetMb = (!fmt.IsAudioOnly && !fmt.IsGif && !fmt.IsImage && !IsSpecialVideoPreset(fmt.Key))
+                ? ToolManager.ParseTargetSizeMb(_txtConvTargetMb.Text) : 0;
 
             BeginBusyState("CONVERTENDO", true, true);
 
@@ -1103,12 +1112,15 @@ namespace YtDlpSimple
                     if (exitCode == 0 && !_cancelRequested)
                     {
                         succeeded++;
-                        string sizeNote = FormatFileSavingsNote(inFile, outFile);
-                        RunOnUi(delegate
+                        if (!isNativeIconJob)
                         {
-                            AppendLog("Salvo: " + outFile + sizeNote);
-                            if (!string.IsNullOrEmpty(sizeNote)) UpdateConvertOutputPreview("✓" + sizeNote);
-                        });
+                            string sizeNote = FormatFileSavingsNote(inFile, outFile);
+                            RunOnUi(delegate
+                            {
+                                AppendLog("Salvo: " + outFile + sizeNote);
+                                if (!string.IsNullOrEmpty(sizeNote)) UpdateConvertOutputPreview("✓" + sizeNote);
+                            });
+                        }
                     }
                     else if (_cancelRequested)
                     {
@@ -1494,11 +1506,20 @@ namespace YtDlpSimple
                 catch { }
             }
 
-            string args = audioCount <= 1
-                ? ("-y -hide_banner -loglevel error -i " + ToolManager.QuoteArg(inFile) + " -c:v copy -c:a aac -b:a 192k -movflags +faststart " + ToolManager.QuoteArg(outFile))
-                : ("-y -hide_banner -loglevel error -i " + ToolManager.QuoteArg(inFile) +
-                   " -filter_complex " + ToolManager.QuoteArg("[0:a]amix=inputs=" + audioCount + ":duration=longest:normalize=0[aout]") +
-                   " -map 0:v:0 -map \"[aout]\" -c:v copy -c:a aac -b:a 192k -movflags +faststart " + ToolManager.QuoteArg(outFile));
+            string args;
+            if (audioCount <= 1)
+            {
+                args = "-y -hide_banner -loglevel error -i " + ToolManager.QuoteArg(inFile) + " -c:v copy -c:a aac -b:a 192k -movflags +faststart " + ToolManager.QuoteArg(outFile);
+            }
+            else
+            {
+                StringBuilder pads = new StringBuilder();
+                for (int i = 0; i < audioCount; i++) pads.AppendFormat("[0:a:{0}]", i);
+                string fc = pads.ToString() + "amix=inputs=" + audioCount + ":duration=longest:normalize=0[aout]";
+                args = "-y -hide_banner -loglevel error -i " + ToolManager.QuoteArg(inFile) +
+                    " -filter_complex " + ToolManager.QuoteArg(fc) +
+                    " -map 0:v:0 -map \"[aout]\" -c:v copy -c:a aac -b:a 192k -movflags +faststart " + ToolManager.QuoteArg(outFile);
+            }
 
             RunOnUi(delegate
             {
@@ -1525,7 +1546,7 @@ namespace YtDlpSimple
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < files.Count; i++)
                 {
-                    sb.AppendLine("file '" + files[i].Replace("'", "'\\''") + "'");
+                    sb.AppendLine("file '" + files[i].Replace("\\", "/").Replace("'", "'\\''") + "'");
                 }
                 File.WriteAllText(listPath, sb.ToString(), new UTF8Encoding(false));
 
@@ -1540,6 +1561,7 @@ namespace YtDlpSimple
 
                 string capturedErr = "";
                 int ec = RunToolProcess(ffmpegExe, copyArgs, null, delegate(string l) { if (!string.IsNullOrWhiteSpace(l)) capturedErr = l.Trim(); });
+                if (_cancelRequested) return ec;
                 if (ec == 0 && File.Exists(outFile) && new FileInfo(outFile).Length > 0) return 0;
 
                 // Fallback: re-encode if codecs/resolutions differ

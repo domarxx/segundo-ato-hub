@@ -391,16 +391,36 @@ namespace YtDlpSimple
         {
             DevPortEntry sel = _lstDevPorts.SelectedItem as DevPortEntry;
             if (sel == null) { SetStatus("Selecione uma porta na lista primeiro.", true); return; }
-            try
+            if (sel.Pid == Process.GetCurrentProcess().Id)
             {
-                ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/PID " + sel.Pid + " /T /F");
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                using (Process p = Process.Start(psi)) { p.WaitForExit(3000); }
-                SetStatus(string.Format("Porta :{0} ({1} · PID {2}) liberada!", sel.Port, sel.ProcessName, sel.Pid), false);
-                RefreshDevPortsAsync();
+                SetStatus("Não é possível encerrar o próprio Segundo Ato Hub.", true);
+                return;
             }
-            catch (Exception ex) { SetStatus("Erro ao encerrar processo: " + ex.Message, true); }
+            _btnDevKillPort.Enabled = false;
+            SetStatus(string.Format("Liberando porta :{0} (PID {1})...", sel.Port, sel.Pid), false);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err = null;
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/PID " + sel.Pid + " /T /F");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    using (Process p = Process.Start(psi)) { p.WaitForExit(3000); }
+                }
+                catch (Exception ex) { err = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    _btnDevKillPort.Enabled = true;
+                    if (err != null) SetStatus("Erro ao encerrar processo: " + err, true);
+                    else
+                    {
+                        SetStatus(string.Format("Porta :{0} ({1} · PID {2}) liberada!", sel.Port, sel.ProcessName, sel.Pid), false);
+                        RefreshDevPortsAsync();
+                    }
+                });
+            });
         }
 
         private void RunInspectorAction(int btnNum)
@@ -476,8 +496,16 @@ namespace YtDlpSimple
                 ofd.Title = "Escolher arquivo para Base64 ou Checksum SHA-256/MD5";
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
                 string path = ofd.FileName;
+                long len = 0;
+                try { len = new FileInfo(path).Length; } catch { }
+
                 if (_inspTool == "b64")
                 {
+                    if (len > 10 * 1024 * 1024)
+                    {
+                        SetStatus("Base64 limitado a arquivos de até 10 MB para não travar a interface.", true);
+                        return;
+                    }
                     byte[] raw = File.ReadAllBytes(path);
                     string ext = (Path.GetExtension(path) ?? "").TrimStart('.').ToLowerInvariant();
                     string b64 = Convert.ToBase64String(raw);
@@ -490,12 +518,32 @@ namespace YtDlpSimple
                 else
                 {
                     SelectInspectorTool("hash");
-                    byte[] raw = File.ReadAllBytes(path);
-                    _txtDevInspOut.Text = "Arquivo: " + Path.GetFileName(path) +
-                        "\r\nTamanho: " + ToolManager.FormatBytesReadable(raw.Length) +
-                        "\r\nSHA-256: " + ComputeHexHash(SHA256.Create(), raw) +
-                        "\r\nMD5:     " + ComputeHexHash(MD5.Create(), raw);
-                    SetStatus("Checksum SHA-256/MD5 calculado!", false);
+                    _txtDevInspOut.Text = "Calculando SHA-256 e MD5 de " + Path.GetFileName(path) + "...";
+                    SetStatus("Calculando checksum do arquivo...", false);
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            string sha = ComputeFileHexHash(SHA256.Create(), path);
+                            string md5 = ComputeFileHexHash(MD5.Create(), path);
+                            RunOnUi(delegate
+                            {
+                                _txtDevInspOut.Text = "Arquivo: " + Path.GetFileName(path) +
+                                    "\r\nTamanho: " + ToolManager.FormatBytesReadable(len) +
+                                    "\r\nSHA-256: " + sha +
+                                    "\r\nMD5:     " + md5;
+                                SetStatus("Checksum SHA-256/MD5 calculado!", false);
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            RunOnUi(delegate
+                            {
+                                _txtDevInspOut.Text = "Erro: " + ex.Message;
+                                SetStatus("Erro ao ler arquivo.", true);
+                            });
+                        }
+                    });
                 }
             }
         }
@@ -506,6 +554,12 @@ namespace YtDlpSimple
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             {
                 SetStatus("Escolha uma pasta raiz válida primeiro.", true);
+                return;
+            }
+            string fullRoot = Path.GetFullPath(root).TrimEnd('\\', '/');
+            if (fullRoot.Length <= 3)
+            {
+                SetStatus("Escolha uma pasta específica de projetos (não a raiz do disco).", true);
                 return;
             }
             SetStatus("Escaneando pastas pesadas (node_modules, .next, .venv, dist, bin/obj)...", false);
@@ -542,7 +596,7 @@ namespace YtDlpSimple
                     string name = Path.GetFileName(sub);
                     if (targets.Contains(name))
                     {
-                        long sz = GetDirSizeBytes(sub);
+                        long sz = ToolManager.GetDirectorySizeBytes(sub);
                         DevFolderEntry e = new DevFolderEntry();
                         e.FullPath = sub;
                         e.RelativeLabel = sub.Length > root.Length ? sub.Substring(root.Length).TrimStart('\\', '/') : sub;
@@ -576,6 +630,8 @@ namespace YtDlpSimple
                 string.Format("Apagar permanentemente {0} pasta(s) ({1})?", toDel.Count, ToolManager.FormatBytesReadable(bytes)),
                 "Limpeza Dev", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
 
+            _btnDevCleanDelete.Enabled = false;
+            _btnDevCleanScan.Enabled = false;
             SetStatus("Removendo pastas selecionadas...", false);
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -586,24 +642,24 @@ namespace YtDlpSimple
                 }
                 RunOnUi(delegate
                 {
+                    _btnDevCleanDelete.Enabled = true;
+                    _btnDevCleanScan.Enabled = true;
                     SetStatus(string.Format("{0} pasta(s) removida(s)!", removed), false);
                     ScanDevCleanFoldersAsync();
                 });
             });
         }
 
-        private static long GetDirSizeBytes(string dir)
+        private static string ComputeFileHexHash(HashAlgorithm alg, string filePath)
         {
-            long sum = 0;
-            try
+            using (alg)
+            using (FileStream fs = File.OpenRead(filePath))
             {
-                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                {
-                    try { sum += new FileInfo(f).Length; } catch { }
-                }
+                byte[] hash = alg.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
             }
-            catch { }
-            return sum;
         }
 
         private static byte[] DecodeBase64Url(string s)

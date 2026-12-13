@@ -18,7 +18,7 @@ namespace YtDlpSimple
     static class AppInfo
     {
         public const string Name = "Segundo Ato Hub";
-        public const string Version = "4.1.0";
+        public const string Version = "4.1.1";
         public const string BrandSiteUrl = "https://2ato.com.br";
         public const string RepoOwner = "domarxx";
         public const string RepoName = "segundo-ato-hub";
@@ -566,6 +566,21 @@ namespace YtDlpSimple
             return list;
         }
 
+        public static long GetDirectorySizeBytes(string dir)
+        {
+            long total = 0;
+            try
+            {
+                if (!Directory.Exists(dir)) return 0;
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { total += new FileInfo(f).Length; } catch { }
+                }
+            }
+            catch { }
+            return total;
+        }
+
         private static ToolPackageInfo BuildDirPkg(string key, string name, string desc, string dir, string markerExe, string repoUrl)
         {
             ToolPackageInfo p = new ToolPackageInfo();
@@ -577,16 +592,7 @@ namespace YtDlpSimple
             {
                 p.Installed = true;
                 p.PathInfo = dir;
-                long total = 0;
-                try
-                {
-                    foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                    {
-                        try { total += new FileInfo(f).Length; } catch { }
-                    }
-                }
-                catch { }
-                p.SizeBytes = total;
+                p.SizeBytes = GetDirectorySizeBytes(dir);
             }
             return p;
         }
@@ -680,16 +686,7 @@ namespace YtDlpSimple
             {
                 p.Installed = true;
                 p.PathInfo = AdobeHostDir;
-                long total = 0;
-                try
-                {
-                    foreach (string f in Directory.GetFiles(AdobeHostDir, "*", SearchOption.AllDirectories))
-                    {
-                        try { total += new FileInfo(f).Length; } catch { }
-                    }
-                }
-                catch { }
-                p.SizeBytes = total;
+                p.SizeBytes = GetDirectorySizeBytes(AdobeHostDir);
             }
             return p;
         }
