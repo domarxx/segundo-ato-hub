@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -203,7 +201,7 @@ namespace YtDlpSimple
 
             // Archive chips
             int aW = (actionBlockW - (chipGap * 2)) / 3;
-            _chipArchExtract = new ChipButton("Extrair aqui");
+            _chipArchExtract = new ChipButton("Extrair");
             _chipArchExtract.Location = new Point(0, y);
             _chipArchExtract.Size = new Size(aW, S(32));
             _chipArchExtract.IsActive = true;
@@ -324,6 +322,9 @@ namespace YtDlpSimple
             _chipArch7z.Visible = isArch;
             _txtFilesPassword.Visible = isArch;
             _btnFilesPickFolder.Visible = isArch;
+            int gap = _btnFilesClear.Left - _btnFilesPickFolder.Right;
+            _btnFilesPick.Left = (isArch ? _btnFilesPickFolder.Left : _btnFilesClear.Left) - gap - _btnFilesPick.Width;
+            _txtFilesInput.Width = _btnFilesPick.Left - gap;
 
             _chipPdfCompress.Visible = !isArch;
             _chipPdfMerge.Visible = !isArch;
@@ -331,7 +332,7 @@ namespace YtDlpSimple
             _chipPdfTrim.Visible = !isArch;
             _txtPdfPages.Visible = !isArch;
 
-            _lblFilesExtraHeader.Text = isArch ? "SENHA (OPCIONAL)" : "PÁGINAS (EXTRAIR)";
+            _lblFilesExtraHeader.Text = isArch ? "SENHA (OPCIONAL)" : "PÁGINAS";
             _txtFilesInput.Placeholder = isArch
                 ? "Escolha ou arraste arquivos (.rar, .7z, .zip) ou uma pasta..."
                 : "Escolha ou arraste um ou mais arquivos .PDF...";
@@ -386,6 +387,25 @@ namespace YtDlpSimple
         private void UpdateFilesActionUi()
         {
             if (_btnFilesRun == null || _isBusy) return;
+            if (_activeTab == ActiveTab.Files) RefreshGuide();
+            bool showPages = _filesMode == FilesMode.Pdf && _pdfAction == "trim";
+            _txtPdfPages.Visible = showPages;
+            _txtPdfPages.Enabled = showPages;
+            _lblFilesExtraHeader.Visible = _filesMode == FilesMode.Archive || showPages;
+            if (_filesInputList.Count == 0)
+                _lblFilesOriginHeader.Text = _filesMode == FilesMode.Pdf ? "ORIGEM · DOCUMENTOS PDF" : "ORIGEM · ARQUIVOS OU PASTA";
+            if (_filesMode == FilesMode.Pdf)
+            {
+                int width = showPages ? _lblFilesActionHeader.Width : _panelFiles.Width;
+                ChipButton[] actions = { _chipPdfCompress, _chipPdfMerge, _chipPdfSplit, _chipPdfTrim };
+                int gap = S(6);
+                int step = (width + gap) / actions.Length;
+                for (int i = 0; i < actions.Length; i++)
+                {
+                    actions[i].Left = i * step;
+                    actions[i].Width = i == actions.Length - 1 ? width - i * step : step - gap;
+                }
+            }
             if (_filesMode == FilesMode.Archive)
             {
                 if (_archAction == "extract")
@@ -484,8 +504,7 @@ namespace YtDlpSimple
             if (_filesInputList.Count == 0)
             {
                 _txtFilesInput.Text = "";
-                _lblFilesOriginHeader.Text = "ORIGEM · ARQUIVOS OU PASTA";
-                _lblFilesOriginHeader.ForeColor = BrandTheme.MutedForeground;
+                _lblFilesOriginHeader.ForeColor = BrandTheme.SectionText;
                 UpdateFilesActionUi();
                 return;
             }
@@ -523,18 +542,22 @@ namespace YtDlpSimple
                 _txtFilesInput.HasError = true;
                 _lblFilesError.Text = "Escolha ou arraste pelo menos um arquivo ou pasta na Origem.";
                 _lblFilesError.Visible = true;
+                _btnFilesPick.Focus();
                 return;
             }
 
             bool isArch = (_filesMode == FilesMode.Archive);
             if (!isArch && _pdfAction == "merge" && _filesInputList.Count < 2)
             {
+                _txtFilesInput.HasError = true;
                 _lblFilesError.Text = "Selecione pelo menos 2 arquivos PDF para juntar.";
                 _lblFilesError.Visible = true;
+                _btnFilesPick.Focus();
                 return;
             }
             if (!isArch && _pdfAction == "trim" && string.IsNullOrWhiteSpace(_txtPdfPages.Text))
             {
+                _txtPdfPages.HasError = true;
                 _lblFilesError.Text = "Informe o intervalo de páginas (ex: 1-5 ou 1,3,7-10).";
                 _lblFilesError.Visible = true;
                 _txtPdfPages.Inner.Focus();
@@ -709,10 +732,31 @@ namespace YtDlpSimple
                     {
                         _progressBar.Value = 0;
                         _header.SetBadge("ERRO", BrandTheme.Accent);
-                        SetStatus(string.IsNullOrEmpty(lastErr) ? "Erro ao processar arquivo. Clique em >_ para ver o log." : lastErr, true);
+                        SetStatus(string.IsNullOrEmpty(lastErr) ? "Erro ao processar arquivo. Consulte os detalhes." : lastErr, true);
                     }
                 });
             });
+        }
+
+        private void SetFilesBusy(bool busy)
+        {
+            _chipFilesModeArchive.Enabled = !busy;
+            _chipFilesModePdf.Enabled = !busy;
+            _btnFilesPick.Enabled = !busy;
+            _btnFilesPickFolder.Enabled = !busy;
+            _btnFilesClear.Enabled = !busy;
+            _btnFilesSameFolder.Enabled = !busy;
+            _txtFilesOutDir.Enabled = !busy;
+            _btnFilesBrowseOut.Enabled = !busy;
+            _chipArchExtract.Enabled = !busy;
+            _chipArchZip.Enabled = !busy;
+            _chipArch7z.Enabled = !busy;
+            _txtFilesPassword.Enabled = !busy;
+            _chipPdfCompress.Enabled = !busy;
+            _chipPdfMerge.Enabled = !busy;
+            _chipPdfSplit.Enabled = !busy;
+            _chipPdfTrim.Enabled = !busy;
+            _txtPdfPages.Enabled = !busy && (_pdfAction == "trim");
         }
     }
 }

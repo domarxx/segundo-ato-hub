@@ -1,12 +1,23 @@
 # Segundo Ato Hub
 
-Hub minimalista de ferramentas de mídia, arquivos, nuvem e produção criativa, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**, em um único executável portátil (~350 KB) com motores open-source **100% sob demanda**.
+Hub de ferramentas de mídia, arquivos, nuvem e produção criativa, nativo para Windows e com identidade visual **[Segundo Ato](https://2ato.com.br)**. Um único executável portátil (~500 KB) baixa as ferramentas conforme o uso.
 
 <p align="center">
   <img src="assets/preview.png" alt="Segundo Ato Hub — Interface principal" width="640" />
 </p>
 
-## Recursos (`v4.1.0`)
+## Navegação na versão 5.0.0
+
+Escolha a aba e o tipo de tarefa. Clique na seta ao lado do título para ver a dica. Ela volta a ficar oculta ao trocar de aba. Os campos se adaptam à seleção: por exemplo, o intervalo de páginas só aparece ao extrair páginas de um PDF. **Ver detalhes** abre o registro da tarefa.
+
+| Atalho | Ação |
+| --- | --- |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Avançar / voltar entre abas visíveis |
+| `Ctrl+1` a `Ctrl+6` | Abrir uma aba pela posição visível |
+| `F1` | Mostrar ou ocultar a dica |
+| `Ctrl+L` | Abrir ou fechar os detalhes |
+
+## Recursos
 
 ### Aba BAIXAR (`yt-dlp` · `gallery-dl` · `aria2c`)
 - **3 modos claros em chips (com detecção automática):**
@@ -27,9 +38,9 @@ Hub minimalista de ferramentas de mídia, arquivos, nuvem e produção criativa,
 ### Aba DRIVE (`rclone` — Google Drive, OneDrive, Dropbox e Zoho)
 - **Multi-nuvem independente:** 3 fluxos automáticos (`Nuvem → PC`, `Nuvem → Nuvem`, `PC → Nuvem`), histórico de links recentes, 1 clique no último par, cronômetro, verificação de integridade (`rclone check`) e auto-recuperação da porta `53682`.
 
-### Aba ADOBE (`After Effects` · `HUB2ATO`)
+### Aba ADOBE (`Gerenciador de Extensão CEP`)
 - **Detecção automática inteligente:** detecta o Adobe After Effects instalado no PC e oculta automaticamente a aba se não houver instalação Adobe (pode ser reativada em Configurações).
-- **Ações rápidas + 11 módulos `HUB2ATO` embutidos:** executa scripts ExtendScript diretamente no After Effects ativo (`Distribuir X/Y`, `Auto Crop`, `Organizar Projeto`, `Aparar Quadros/Keys`, `Scooter +/-`, `Ordenar Camadas` e ferramentas de produção).
+- **Instalador e gerenciador da extensão:** instala/atualiza pacotes `.zxp`/`.zip` direto na pasta CEP (`%APPDATA%\Adobe\CEP\extensions`), ativa o modo desenvolvedor CEP (`PlayerDebugMode=1` via `HKCU`, sem Admin), abre a pasta CEP, desinstala e inicia o After Effects.
 
 ### Aba DEV (Opcional · 100% Nativa)
 - **Portas (`localhost`):** lista portas TCP em escuta (`3000`, `5173`, `8080`, `5432`, etc.) com PID/processo e botão **Liberar porta**.
@@ -55,3 +66,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1"
 ```
 
 O executável portátil será gerado em `dist\Segundo Ato Hub.exe`.
+
+Para testar as seis abas com configurações temporárias, após compilar:
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File ".\tests\ui.ps1"
+```

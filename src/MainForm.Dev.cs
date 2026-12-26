@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -137,8 +136,8 @@ namespace YtDlpSimple
             _panelDevPorts.Controls.Add(_btnDevRefreshPorts);
 
             _btnDevKillPort = new PillButton();
-            _btnDevKillPort.Text = "LIBERAR PORTA SELECIONADA";
-            _btnDevKillPort.ButtonStyle = PillButtonStyle.Accent;
+            _btnDevKillPort.Text = "ENCERRAR PROCESSO";
+            _btnDevKillPort.ButtonStyle = PillButtonStyle.OutlineDanger;
             _btnDevKillPort.UseDisplayFont = true;
             _btnDevKillPort.Location = new Point(halfBtn + gap, S(210));
             _btnDevKillPort.Size = new Size(contentW - halfBtn - gap, S(40));
@@ -180,18 +179,22 @@ namespace YtDlpSimple
             _panelDevInspector.Controls.Add(_chipInspHash);
 
             int boxW = (contentW - gap) / 2;
+            _panelDevInspector.Controls.Add(CreateSectionLabel("ENTRADA", 0, S(36), boxW));
+            _panelDevInspector.Controls.Add(CreateSectionLabel("RESULTADO", boxW + gap, S(36), boxW));
             _txtDevInspIn = new TextBox();
+            _txtDevInspIn.AccessibleName = "Entrada";
             _txtDevInspIn.Multiline = true;
             _txtDevInspIn.ScrollBars = ScrollBars.Vertical;
             _txtDevInspIn.BackColor = Color.FromArgb(14, 14, 18);
             _txtDevInspIn.ForeColor = BrandTheme.Foreground;
             _txtDevInspIn.BorderStyle = BorderStyle.FixedSingle;
             _txtDevInspIn.Font = new Font("Consolas", 8.5f, FontStyle.Regular);
-            _txtDevInspIn.Location = new Point(0, S(34));
-            _txtDevInspIn.Size = new Size(boxW, S(170));
+            _txtDevInspIn.Location = new Point(0, S(56));
+            _txtDevInspIn.Size = new Size(boxW, S(148));
             _panelDevInspector.Controls.Add(_txtDevInspIn);
 
             _txtDevInspOut = new TextBox();
+            _txtDevInspOut.AccessibleName = "Resultado";
             _txtDevInspOut.Multiline = true;
             _txtDevInspOut.ReadOnly = true;
             _txtDevInspOut.ScrollBars = ScrollBars.Vertical;
@@ -199,8 +202,8 @@ namespace YtDlpSimple
             _txtDevInspOut.ForeColor = Color.FromArgb(215, 225, 235);
             _txtDevInspOut.BorderStyle = BorderStyle.FixedSingle;
             _txtDevInspOut.Font = new Font("Consolas", 8.5f, FontStyle.Regular);
-            _txtDevInspOut.Location = new Point(boxW + gap, S(34));
-            _txtDevInspOut.Size = new Size(contentW - boxW - gap, S(170));
+            _txtDevInspOut.Location = new Point(boxW + gap, S(56));
+            _txtDevInspOut.Size = new Size(contentW - boxW - gap, S(148));
             _panelDevInspector.Controls.Add(_txtDevInspOut);
 
             int iconW = S(38);
@@ -264,7 +267,7 @@ namespace YtDlpSimple
             _panelDevCleaner.Controls.Add(_lstDevCleanItems);
 
             _btnDevCleanScan = new PillButton();
-            _btnDevCleanScan.Text = "ESCANEAR PASTAS PESADAS";
+            _btnDevCleanScan.Text = "ANALISAR PASTAS";
             _btnDevCleanScan.ButtonStyle = PillButtonStyle.Secondary;
             _btnDevCleanScan.Location = new Point(0, S(212));
             _btnDevCleanScan.Size = new Size(halfBtn, S(40));
@@ -273,7 +276,7 @@ namespace YtDlpSimple
 
             _btnDevCleanDelete = new PillButton();
             _btnDevCleanDelete.Text = "APAGAR SELECIONADAS";
-            _btnDevCleanDelete.ButtonStyle = PillButtonStyle.Accent;
+            _btnDevCleanDelete.ButtonStyle = PillButtonStyle.OutlineDanger;
             _btnDevCleanDelete.UseDisplayFont = true;
             _btnDevCleanDelete.Location = new Point(halfBtn + gap, S(212));
             _btnDevCleanDelete.Size = new Size(contentW - halfBtn - gap, S(40));
@@ -289,6 +292,7 @@ namespace YtDlpSimple
         private void SelectDevMode(DevMode mode)
         {
             _devMode = mode;
+            if (_activeTab == ActiveTab.Dev) RefreshGuide();
             _chipDevPorts.IsActive = (mode == DevMode.Ports);
             _chipDevInspector.IsActive = (mode == DevMode.Inspector);
             _chipDevCleaner.IsActive = (mode == DevMode.Cleaner);
@@ -382,7 +386,9 @@ namespace YtDlpSimple
                 {
                     _lstDevPorts.Items.Clear();
                     foreach (DevPortEntry item in found) _lstDevPorts.Items.Add(item);
-                    SetStatus(found.Count + " porta(s) em escuta encontradas.", false);
+                    SetStatus(found.Count == 0
+                        ? "Nenhuma porta TCP em escuta encontrada."
+                        : string.Format("{0} {1}.", found.Count, found.Count == 1 ? "porta em escuta encontrada" : "portas em escuta encontradas"), false);
                 });
             });
         }
@@ -395,6 +401,16 @@ namespace YtDlpSimple
             {
                 SetStatus("Não é possível encerrar o próprio Segundo Ato Hub.", true);
                 return;
+            }
+            using (ConfirmActionForm warn = new ConfirmActionForm(
+                "Encerrar processo",
+                "ENCERRAR PROCESSO LOCAL",
+                string.Format("Encerrar {0} (PID {1}) na porta :{2}?", sel.ProcessName, sel.Pid, sel.Port),
+                "O processo será finalizado imediatamente com taskkill /T /F. Alterações não salvas nele podem ser perdidas.",
+                "ENCERRAR PROCESSO",
+                "Cancelar"))
+            {
+                if (warn.ShowDialog(this) != DialogResult.OK) return;
             }
             _btnDevKillPort.Enabled = false;
             SetStatus(string.Format("Liberando porta :{0} (PID {1})...", sel.Port, sel.Pid), false);
@@ -580,8 +596,17 @@ namespace YtDlpSimple
                     _devCleanEntries.AddRange(found);
                     _lstDevCleanItems.Items.Clear();
                     foreach (DevFolderEntry e in found) _lstDevCleanItems.Items.Add(e);
-                    _lblDevCleanSummary.Text = string.Format("ENCONTRADAS {0} PASTAS · TOTAL {1}", found.Count, ToolManager.FormatBytesReadable(total));
-                    SetStatus("Varredura concluída: " + ToolManager.FormatBytesReadable(total) + " recuperáveis.", false);
+                    if (found.Count == 0)
+                    {
+                        _lblDevCleanSummary.Text = "NENHUMA PASTA DE CACHE/BUILD ENCONTRADA";
+                        SetStatus("Nenhuma pasta recuperável encontrada nesse diretório.", false);
+                    }
+                    else
+                    {
+                        _lblDevCleanSummary.Text = string.Format("{0} {1} · TOTAL {2}",
+                            found.Count, found.Count == 1 ? "PASTA ENCONTRADA" : "PASTAS ENCONTRADAS", ToolManager.FormatBytesReadable(total));
+                        SetStatus("Varredura concluída: " + ToolManager.FormatBytesReadable(total) + " recuperáveis.", false);
+                    }
                 });
             });
         }
@@ -626,9 +651,18 @@ namespace YtDlpSimple
                 DevFolderEntry e = obj as DevFolderEntry;
                 if (e != null) { toDel.Add(e); bytes += e.SizeBytes; }
             }
-            if (MessageBox.Show(this,
-                string.Format("Apagar permanentemente {0} pasta(s) ({1})?", toDel.Count, ToolManager.FormatBytesReadable(bytes)),
-                "Limpeza Dev", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            string delSummary = string.Format("Apagar permanentemente {0} {1} ({2})?",
+                toDel.Count, toDel.Count == 1 ? "pasta selecionada" : "pastas selecionadas", ToolManager.FormatBytesReadable(bytes));
+            using (ConfirmActionForm warn = new ConfirmActionForm(
+                "Limpeza Dev",
+                "APAGAR PASTAS PERMANENTEMENTE",
+                delSummary,
+                "As pastas serão removidas diretamente do disco, sem passar pela Lixeira.",
+                "APAGAR PERMANENTEMENTE",
+                "Cancelar"))
+            {
+                if (warn.ShowDialog(this) != DialogResult.OK) return;
+            }
 
             _btnDevCleanDelete.Enabled = false;
             _btnDevCleanScan.Enabled = false;
@@ -644,7 +678,7 @@ namespace YtDlpSimple
                 {
                     _btnDevCleanDelete.Enabled = true;
                     _btnDevCleanScan.Enabled = true;
-                    SetStatus(string.Format("{0} pasta(s) removida(s)!", removed), false);
+                    SetStatus(string.Format("{0} {1}!", removed, removed == 1 ? "pasta removida" : "pastas removidas"), false);
                     ScanDevCleanFoldersAsync();
                 });
             });

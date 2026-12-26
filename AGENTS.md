@@ -20,22 +20,26 @@
   & ".\dist\Segundo Ato Hub.exe" --test-update
   ```
 
+- **Teste de interface após o build** (Windows PowerShell, preferências temporárias): `powershell -NoProfile -STA -ExecutionPolicy Bypass -File ".\tests\ui.ps1"`. Opcional: `-Screenshots <pasta existente>`.
+
 ## 3. Arquitetura e Arquivos
 - `src/Brand.cs` — `BrandTheme` (paleta `/crm`: `#050507`, glass translúcido, `#E11D3B`), `CrmBackdropRenderer`, `MotionEase`, `SvgPathParser` e `BrandAssets` (`Urbanist-Black.ttf` + `Segoe UI` + logo `SegundoAto_Negativo.svg`).
-- `src/Controls.cs` — Controles desenhados em GDI/GDI+: `GlassPanel`, `CrispLabel`, `BrandHeader`, `ElasticSegmentedControl` (abas dinâmicas com ícones por rótulo), `IconButton`, `ChipButton`, `RangeTrimSlider`, `PillButton`, `StyledTextBox`, `CleanSelectBox`, `CleanCheckBox`, `CleanProgressBar` e `NativeFolderDialog`.
-- `src/Tools.cs` — `AppInfo`, `AppUpdateChecker`, modelos de job e `ToolManager` (resolução/gestão de todos os 8 motores + scripts `HUB2ATO`, modo portátil inteligente, detecção do After Effects, WinGet uninstall, parser multi-nuvem e links oficiais GitHub).
-- `src/Dialogs.cs` — Classe base frameless `BrandedDialogForm` (`DWMWCP_ROUND`, botão `×`, backdrop pré-alocado) + `DependencyPromptForm`, `UpdateAvailableForm`, `PortBlockedPromptForm`, `ConfirmCloseBusyForm`, `ConfirmSystemUninstallForm` e `SettingsForm` (sanfona animada 60fps de pacotes, links GitHub, desinstalação local/lote/WinGet e visibilidade das abas).
-- `src/Program.cs` — Entry point (`Program.Main`) e núcleo da `partial class MainForm` (janela frameless, abas dinâmicas, auto-ocultação da aba Adobe sem instalação, `⚙ Configurações`, `LoadConfig`/`SaveConfig`, auto-update, auto-setup sob demanda de todos os 8 motores e `RunToolProcess`).
+- `src/Controls*.cs` — GDI/GDI+: campos, painéis e timeline em `Controls.cs`, cabeçalho e abas em `.Navigation`, botões e interação de teclado em `.Buttons`.
+- `src/AppInfo.cs` e `Jobs.cs` — Metadados, verificação de atualização, modelos e opções. `Tools.cs` — resolução de pacotes, caminhos e modo portátil; `Tools.Cloud`, `.Download` e `.Media` agrupam operações de cada domínio.
+- `src/Dialogs.cs` — `BrandedDialogForm` e prompts. `SettingsForm.cs` — pacotes, desinstalação local/WinGet e visibilidade das abas.
+- `src/Program.cs` — entrada e versão do assembly. `MainForm.cs` — janela e layout compartilhado. `MainForm.Navigation.cs` registra as seis áreas, títulos, dicas, atalhos e visibilidade. `MainForm.Drop.cs` roteia arquivos arrastados.
+- `MainForm.Preferences`, `.Tasks`, `.Dependencies` e `.Updates` — preferências, processos/cancelamento, instalação sob demanda e atualização do Hub. As parciais de cada aba controlam seu estado ocupado.
+- Submódulos: `MainForm.Download.*` (avançado, execução, atualização de ferramentas), `MainForm.Convert.*` (execução, FFmpeg, imagens) e `MainForm.Drive.*` (conexão, histórico, transferência).
 - `src/MainForm.Download.cs` — Aba **Baixar** com 3 chips (`Vídeo / Áudio` via `yt-dlp`, `Imagens / Galerias` via `gallery-dl`, `Arquivo / Torrent` via `aria2c`), detecção automática de `magnet:?`/`.torrent`/`.zip`/`.iso`, painel Avançado recolhível e timeline visual.
 - `src/MainForm.Convert.cs` — Aba **Mídia** sensível ao contexto (filtra formatos por tipo `video`/`audio`/`image`/`cbz`), inspeção `ffprobe` automática no cabeçalho de Origem, prévia viva no Destino, corte automático de silêncio (`FFmpeg`), Upscale IA 2x/4x (`Real-ESRGAN`) e roteamento inteligente de Drag & Drop (`.pdf`/compactados → `Arquivos`, pastas → `Drive`, mídia → `Mídia`).
 - `src/MainForm.Files.cs` — Aba **Arquivos** com chips táteis (sem dropdowns): **Compactar / Extrair** (`7-Zip CLI` `.zip`, `.7z`, `.rar`, `.tar.gz`, `.iso` + senha opcional) e **Ferramentas PDF** (`pdfcpu` comprimir, juntar, dividir e extrair páginas).
 - `src/MainForm.Drive.cs` — Aba **Drive** (`rclone` multi-nuvem: Google Drive, OneDrive, Dropbox, Zoho), 3 fluxos automáticos, histórico recente, último par, verificação de integridade (`rclone check`) e auto-recuperação da porta `53682`.
-- `src/MainForm.Adobe.cs` — Aba **Adobe** (`AfterFX.exe -r`): detecção do After Effects, extração sob demanda de `hub2ato_host.zip`, ações rápidas e 11 ferramentas `HUB2ATO` integradas.
+- `src/MainForm.Adobe.cs` — Aba **Adobe** (Gerenciador de Extensão CEP): detecção do After Effects, instalação/atualização/desinstalação de pacotes `.zxp`/`.zip` em `%APPDATA%\Adobe\CEP\extensions`, ativação de `PlayerDebugMode=1` (`HKCU`), atalho para pasta CEP e abertura do After Effects.
 - `src/MainForm.Dev.cs` — Aba **Dev** 100% nativa: Port Killer `localhost`, Inspetor Offline (`JSON`, `JWT`, `Base64`, `UUID`, `SHA-256/MD5`) e Limpeza Dev (`node_modules`, `.next`, `.venv`, `dist`, `bin/obj`).
 - `assets/` — `Urbanist-Black.ttf`, `SegundoAto_Negativo.svg`, `segundoato.ico` e `hub2ato_host.zip` (todos embutidos via `/resource:` pelo `build.ps1`).
 - `build.ps1` — Gera o `.ico` e compila `src\*.cs` em `dist\Segundo Ato Hub.exe`.
 - `.github/workflows/release.yml` — Workflow automático que compila o `.exe` em `windows-latest` e publica a GitHub Release a cada tag `v*`.
-- `VERSION` — Versão atual SemVer (`4.1.0`).
+- `VERSION` — Versão atual SemVer (`5.0.2`).
 
 ## 4. Persistência e Ambiente
 - Não utiliza variáveis de ambiente próprias nem segredos; define apenas `PYTHONIOENCODING=utf-8` nos subprocessos.
@@ -45,4 +49,4 @@
 - **Sintaxe C# 5 obrigatória:** O `csc.exe` do .NET Framework 4.0 não suporta C# 6+ (`$"..."`, `?.`, `nameof`, `out var`, expression-bodied members). Mantenha todos os `src\*.cs` estritamente em C# 5.
 - **Encoding UTF-8:** Sempre compilar com `/codepage:65001` no `build.ps1`.
 - **Cancelamento:** Usa `taskkill /PID <pid> /T /F` para encerrar subprocessos sem processos órfãos.
-- **Versionamento (SemVer):** Ao alterar o projeto, incrementar `VERSION`, `AppInfo.Version` em `src/Tools.cs` e `AssemblyVersion`/`AssemblyFileVersion` em `src/Program.cs` seguindo `MAJOR.MINOR.PATCH`.
+- **Versionamento (SemVer):** Atualizar `VERSION` e `AppInfo.Version` em `src/AppInfo.cs` juntos (`MAJOR.MINOR.PATCH`). `build.ps1` valida a correspondência; `src/Program.cs` deriva as duas versões do assembly da constante.

@@ -1,6 +1,11 @@
 ﻿$ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$version = (Get-Content -Raw (Join-Path $root "VERSION")).Trim()
+$info = Get-Content -Raw -Encoding UTF8 (Join-Path $root "src\AppInfo.cs")
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or !$info.Contains(('const string Version = "{0}";' -f $version))) {
+    throw "Confira VERSION e AppInfo.Version: use a mesma versao MAJOR.MINOR.PATCH."
+}
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 if (-not (Test-Path $csc)) {

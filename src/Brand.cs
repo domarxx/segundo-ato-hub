@@ -26,15 +26,16 @@ namespace YtDlpSimple
         public static readonly Color BorderSubtle = Color.FromArgb(26, 255, 255, 255);     // rgba(255,255,255,0.10)
         public static readonly Color TopHighlight = Color.FromArgb(32, 255, 255, 255);     // inset 0 1px 0 rgba(255,255,255,0.12)
         public static readonly Color Foreground = Color.FromArgb(250, 250, 250);
-        public static readonly Color MutedForeground = Color.FromArgb(168, 170, 180);
+        public static readonly Color MutedForeground = Color.FromArgb(186, 189, 202);
+        public static readonly Color SectionText = Color.FromArgb(218, 220, 230);
         public static readonly Color Accent = Color.FromArgb(225, 29, 59);                 // #E11D3B
         public static readonly Color AccentHover = Color.FromArgb(200, 22, 50);
         public static readonly Color AccentPressed = Color.FromArgb(172, 18, 42);
-        public static readonly Color Success = Color.FromArgb(225, 29, 59);                // #E11D3B Segundo Ato
+        public static readonly Color Success = Color.FromArgb(88, 219, 169);
         public static readonly Color ErrorText = Color.FromArgb(255, 92, 114);
         public static readonly Color LogBg = Color.FromArgb(10, 10, 14);
-        public static readonly Color GlassCardTop = Color.FromArgb(158, 20, 20, 26);
-        public static readonly Color GlassCardBottom = Color.FromArgb(188, 10, 10, 14);
+        public static readonly Color GlassCardTop = Color.FromArgb(224, 29, 29, 38);
+        public static readonly Color GlassCardBottom = Color.FromArgb(230, 18, 18, 25);
 
         public static LinearGradientBrush CreateGlassCardBrush(RectangleF rect)
         {
